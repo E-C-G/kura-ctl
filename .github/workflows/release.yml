@@ -1,6 +1,7 @@
 name: Release
 
-# Publier une version :  git tag v0.1.0 && git push origin v0.1.0
+# Publier une version : Actions › « Nouvelle version » (étiquette posée puis ce workflow lancé),
+# ou à la main :  git tag v0.1.0 && git push origin v0.1.0
 on:
   push:
     tags: ['v*']
