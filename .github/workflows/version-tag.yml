@@ -1,0 +1,123 @@
+name: Nouvelle version
+
+# Pose l'étiquette vX.Y.Z sur le dernier commit de main, puis lance « Release » sur cette
+# étiquette. Lancement : Actions › Nouvelle version › Run workflow (branche main).
+#
+# Contrôles, avant toute étiquette :
+#   - la version est obligatoire et suit SemVer : MAJEUR.MINEUR.CORRECTIF, avec un suffixe de
+#     pré-version facultatif (0.21.0, v0.21.0, 0.21.0-rc1) — le « v » est ajouté s'il manque ;
+#   - elle est strictement plus grande que la dernière étiquette ;
+#   - le lancement est fait sur main, et la CI du commit est verte (le job l'attend).
+#
+# Une étiquette poussée avec le jeton du workflow ne déclenche aucun autre workflow : « Release »
+# est donc lancé ici avec workflow_dispatch. Ce workflow ne crée jamais la release lui-même.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à publier, format SemVer (ex. 0.21.0 ou v0.21.0-rc1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write  # pousser l'étiquette
+  actions: write   # lire la CI du commit et lancer « Release »
+
+concurrency:
+  group: nouvelle-version
+  cancel-in-progress: false
+
+jobs:
+  etiquette:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Branche
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::à lancer sur main (lancé sur $GITHUB_REF_NAME)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - id: v
+        name: Version
+        env:
+          SAISIE: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version=$(printf '%s' "$SAISIE" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          if [ -z "$version" ]; then
+            echo "::error::version vide"
+            exit 1
+          fi
+          bare="${version#v}"
+          # SemVer 2.0.0 sans métadonnées de build (« + »), comme le contrôle de release.yml.
+          id='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          if ! [[ "$bare" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$id(\.$id)*)?$ ]]; then
+            echo "::error::version « $version » invalide : attendu MAJEUR.MINEUR.CORRECTIF, ex. 0.21.0 ou 0.21.0-rc1"
+            exit 1
+          fi
+          tag="v$bare"
+          etiquettes=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##')
+          if grep -qxF "$tag" <<<"$etiquettes"; then
+            echo "::error::l'étiquette $tag existe déjà"
+            exit 1
+          fi
+          # Dernière étiquette selon l'ordre SemVer (une pré-version passe avant sa version).
+          cat > "$RUNNER_TEMP/semver.py" <<'PY'
+          import re, sys
+          rx = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$")
+          def key(m):
+              core = tuple(int(m.group(i)) for i in (1, 2, 3))
+              pre = m.group(4)
+              if pre is None:
+                  return core + (1, ())
+              ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+              return core + (0, ids)
+          tags = [(key(m), t) for t in sys.stdin.read().split() if (m := rx.match(t))]
+          new = key(rx.match("v" + sys.argv[1]))
+          last = max(tags) if tags else None
+          print(last[1] if last else "")
+          sys.exit(0 if last is None or new > last[0] else 3)
+          PY
+          derniere=$(python3 "$RUNNER_TEMP/semver.py" "$bare" <<<"$etiquettes") || {
+            echo "::error::$tag n'est pas plus grande que la dernière étiquette $derniere"
+            exit 1
+          }
+          echo "Version $tag (dernière étiquette : ${derniere:-aucune})" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: CI du commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$id" ]; then
+            echo "::error::aucune CI de push pour $GITHUB_SHA : relancer la CI sur main, puis ce workflow"
+            exit 1
+          fi
+          gh run watch "$id" --exit-status --interval 30 >/dev/null \
+            || { echo "::error::CI en échec pour $GITHUB_SHA : pas d'étiquette"; exit 1; }
+          echo "CI verte : run $id" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Étiquette
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          echo "Étiquette $TAG posée sur $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Lancer « Release »
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
+          echo "« Release » lancé sur $TAG" >> "$GITHUB_STEP_SUMMARY"
