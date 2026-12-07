@@ -14,7 +14,7 @@ require (
 	github.com/aws/smithy-go v1.28.11
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/zalando/go-keyring v0.2.8
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
