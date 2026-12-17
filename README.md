@@ -472,7 +472,7 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.19, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.20, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
 kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
