@@ -4,7 +4,7 @@ go 1.27.0
 
 // Compilateur des binaires publiés (actions/setup-go lit cette ligne) : dernier
 // correctif de Go 1.27, à suivre à chaque publication de sécurité.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/E-C-G/kura-agent v0.19.0
