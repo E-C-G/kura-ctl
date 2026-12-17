@@ -66,6 +66,12 @@ jobs:
     exclude:
       - "*$RECYCLE.BIN*"
       - "*System Volume Information*"
+    # Fichiers qu'un logiciel garde ouverts (base de gestion en TSE, classeur ouvert) :
+    # non envoyés ce soir-là sans mettre le job en échec, suivis jusqu'à leur envoi ;
+    # avertissement s'ils n'ont aucune copie, ou après remind_after (kura-agent 0.22).
+    # locked_files:
+    #   tolerate: ["GESTION/*", "*.xlsx"]   # relatifs à la source, comme exclude
+    #   remind_after: 7d
 
 # Préparations avant les jobs (facultatif) : archive zip, export de base, chiffrement
 # gpg ou age. Outils installés sur le poste, déclarés par chemin complet ; le résultat
@@ -291,7 +297,9 @@ func CheckFor(text string, b store.Bucket, p store.Platform) (Checked, error) {
 			}
 		}
 	}
-	c := Checked{Config: cfg, KeyName: keyName, Warnings: append(cfg.Warnings(), dockerWarnings(cfg)...), Roles: roleHelps(cfg),
+	warnings := append(cfg.Warnings(), dockerWarnings(cfg)...)
+	warnings = append(warnings, lockedWarnings(cfg)...)
+	c := Checked{Config: cfg, KeyName: keyName, Warnings: warnings, Roles: roleHelps(cfg),
 		Encryptions: encryptions(cfg), Dockers: dockers(cfg)}
 	for _, ref := range cfg.CredentialRefs() {
 		if !pack.CredentialName.MatchString(ref.Name) {
@@ -379,4 +387,22 @@ func CheckSecret(s Secret, value string) error {
 		}
 	}
 	return nil
+}
+
+// lockedWarnings : jobs avec locked_files. La tolérance évite les fausses alertes, elle
+// ne sauvegarde pas les fichiers ouverts : la copie d'un logiciel resté ouvert peut
+// mélanger des dates, et un fichier toujours ouvert ne part jamais.
+func lockedWarnings(cfg *config.Config) []string {
+	var ids []string
+	for _, j := range cfg.Jobs {
+		if j.LockedFiles != nil {
+			ids = append(ids, j.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s : fichiers verrouillés tolérés (locked_files) ; ils ne partent que les nuits où le logiciel "+
+		"qui les tient est fermé : prévoir sa fermeture (pre_tasks, sessions TSE fermées la nuit) et vérifier une restauration",
+		strings.Join(ids, ", "))}
 }

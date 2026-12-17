@@ -415,6 +415,11 @@ l'agent (`pkg/config`), plus les règles de la console :
 - sous Linux, ni `pre_tasks`, ni `post_tasks`, ni `tray` (pas d'icône) ;
 - préparations (`tools`, `prepare`, `encryption`, voir ci-dessous) : outils et sources en chemins
   complets du système du poste ;
+- `locked_files` (kura-agent 0.22) : fichiers qu'un logiciel garde ouverts (base de gestion en
+  TSE, classeur ouvert), tolérés sans mettre le job en échec et suivis jusqu'à leur envoi, avec
+  avertissement s'ils n'ont aucune copie ou après `remind_after` ; `tolerate: ["*"]` refusé.
+  Avertissement à l'enregistrement : la tolérance ne sauvegarde pas un fichier resté ouvert,
+  prévoir la fermeture du logiciel et vérifier une restauration ;
 - l'existence des sources, des comptes et des outils, leurs droits et les clés gpg ne sont
   vérifiés que sur le poste (`kura-agent install`, `validate`).
 
