@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Même valeur de référence que TestTextSHA256 de kura-agent (pkg/config) : config apply
-// --expect-sha256 doit reconnaître l'empreinte que donne la console.
+// Même valeur de référence que TestTextSHA256 de kura-agent (pkg/config) : l'empreinte que
+// donne la console ne doit pas changer avec une version de l'agent.
 func TestTextSHA256(t *testing.T) {
 	const want = "4524d9dc19071903f589ff3a8230641e556c2429159fec7a7257e99fa64d547f"
 	for _, s := range []string{

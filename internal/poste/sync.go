@@ -5,23 +5,16 @@ package poste
 // version de la console.
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"strings"
+
+	"github.com/E-C-G/kura-agent/pkg/config"
 )
 
 // TextSHA256 : empreinte d'un texte de configuration aux fins de ligne près (marque UTF-8
-// en tête, CRLF ou LF, retours à la ligne finaux ignorés). Même calcul que
-// config.TextSHA256 de kura-agent 0.21, que config apply --expect-sha256 accepte : les
-// deux tests fixent la même valeur de référence. À remplacer par config.TextSHA256 quand
-// la console importera la série 0.21.
+// en tête, CRLF ou LF, retours à la ligne finaux ignorés), calculée par le code de
+// kura-agent (config.TextSHA256) : celle que config apply --expect-sha256 accepte.
 func TextSHA256(text string) string {
-	data := bytes.TrimPrefix([]byte(text), []byte("\xef\xbb\xbf"))
-	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	data = bytes.TrimRight(data, "\n")
-	h := sha256.Sum256(data)
-	return hex.EncodeToString(h[:])
+	return config.TextSHA256([]byte(text))
 }
 
 // Normalize : texte tel que la console l'enregistre (fins de ligne LF, marque UTF-8

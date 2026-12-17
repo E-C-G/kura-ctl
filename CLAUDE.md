@@ -78,4 +78,4 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 
 ## Publication
 
-`release.yml` compile, archive et publie une release GitHub (archives par système et `SHA256SUMS`) quand une étiquette `vX.Y.Z` est poussée. Une session Claude ne peut pas pousser d'étiquette : la publication passe par le workflow « Nouvelle version » (Actions › Run workflow sur `main`, version SemVer supérieure à la dernière), qui attend la CI verte, pose l'étiquette et lance `release.yml`. Ce workflow est en cours d'ajout (branche `claude/nouvelle-version`) : tant qu'il n'est pas sur `main`, l'étiquette est posée à la main par un mainteneur.
+`release.yml` compile, archive et publie une release GitHub (archives par système et `SHA256SUMS`) quand une étiquette `vX.Y.Z` est poussée. Une session Claude ne peut pas pousser d'étiquette : la publication passe par le workflow « Nouvelle version » (Actions › Run workflow sur `main`, version SemVer supérieure à la dernière), qui attend la CI verte, pose l'étiquette et lance `release.yml`. Le workflow est sur `main` (#17).
