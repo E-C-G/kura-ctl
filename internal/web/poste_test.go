@@ -159,6 +159,10 @@ func TestInstallPackageAndKit(t *testing.T) {
 	if pm == nil || km == nil || um == nil || !strings.Contains(page, "install --package") {
 		t.Fatalf("page du kit :\n%s", page)
 	}
+	// Le paquet installe la configuration : c'est désormais celle connue sur le poste.
+	if pc, _ := hn.st.PosteConfig(ctx, "acme-srv01"); pc.PosteSHA != poste.TextSHA256(pc.YAML) {
+		t.Fatalf("empreinte du poste après le paquet : %q", pc.PosteSHA)
+	}
 	if strings.Contains(hn.do("GET", "/audit", nil, nil).Body.String(), "uuid-poste") {
 		t.Fatal("secret dans le journal")
 	}

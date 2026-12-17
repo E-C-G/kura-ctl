@@ -1,0 +1,39 @@
+{{define "content"}}{{$d := .Data}}
+<p><a href="/buckets/{{$d.Bucket.Name}}/poste">← Configuration du poste · {{$d.Bucket.Name}}</a></p>
+<h1>Importer la configuration du poste <span class="muted">· {{$d.Bucket.Name}}</span></h1>
+<p class="hint">Quand la configuration a été modifiée sur le poste (<code>kura-agent config apply</code>, <em>Modifier la configuration…</em> de l'icône), la console ne le sait pas : importer ici le texte installé sur le poste avant de le modifier dans la console.</p>
+<ul class="notes">
+  <li>Windows : icône Kura → <em>Afficher la configuration</em>, puis Ctrl+A et Ctrl+C ; ou, en console d'administration, <code>{{$d.ReadCmd}}</code>.</li>
+  <li>Ubuntu : <code>sudo cat /etc/kura/config.yaml</code>.</li>
+  <li>La configuration n'y référence ses secrets que par <code>credential:&lt;nom&gt;</code> : aucun secret ne quitte le poste. Un secret en clair est refusé.</li>
+</ul>
+{{with $d.Err}}<p class="flash error">{{.}}</p>{{end}}
+{{if $d.Preview}}
+{{if not $d.Err}}{{with $d.Checked.Warnings}}<ul class="flash">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
+<h2>Différences avec la console</h2>
+<p class="hint">{{if $d.HasConsole}}Par rapport à la configuration de la console (enregistrée le {{datetime $d.ConsoleAt}}) : {{if or $d.Added $d.Removed}}<strong>+{{$d.Added}} −{{$d.Removed}} lignes</strong>, la version de la console est remplacée (gardée dans le journal d'audit){{else}}aucune différence, l'import note seulement que le poste a cette configuration{{end}}.{{else}}Aucune configuration dans la console : celle du poste devient la configuration de la console.{{end}}
+  Empreinte du poste : <code>{{$d.SHA}}</code>.</p>
+{{if or $d.Added $d.Removed}}<pre class="doc diff">{{range $d.Diff}}<span class="{{.Class}}">{{.Prefix}} {{.Text}}</span>
+{{end}}</pre>{{end}}
+<section class="narrow">
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/poste/importer" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="etape" value="confirmer">
+  <input type="hidden" name="base" value="{{$d.Base}}">
+  <input type="hidden" name="platform" value="{{$d.Platform}}">
+  <textarea name="yaml" hidden>{{$d.YAML}}</textarea>
+  <label>Pour importer cette configuration ({{$d.Platform.Label}}), retaper le nom du bucket
+    <input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Bucket.Name}}"></label>
+  <button>Importer dans la console</button>
+</form>
+<p class="hint">Rien n'est écrit chez Wasabi ni sur le poste ; l'import est noté dans le journal d'audit.</p>
+</section>
+{{end}}
+<h2>{{if $d.Preview}}Corriger le texte{{else}}Texte relevé sur le poste{{end}}</h2>
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/poste/importer" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Système du poste<select name="platform">{{range $d.Platforms}}<option value="{{.}}"{{if eq . $d.Platform}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>config.yaml du poste<textarea name="yaml" class="yaml" spellcheck="false" required>{{$d.YAML}}</textarea></label>
+  <button>Vérifier et comparer</button>
+</form>
+{{end}}

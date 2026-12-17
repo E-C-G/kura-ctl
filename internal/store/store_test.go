@@ -179,6 +179,39 @@ func TestPosteConfig(t *testing.T) {
 	}
 }
 
+func TestPosteSHA(t *testing.T) {
+	st := open(t)
+	ctx := context.Background()
+	st.EnsureClient(ctx, Client{Code: "acme", Name: "Acme"})
+	st.ImportBucket(ctx, Bucket{Name: "acme-srv01", Region: "eu-central-1", ClientCode: "acme"})
+	if err := st.SetPosteSHA(ctx, "acme-srv01", "ab"); err != ErrNotFound {
+		t.Fatalf("sans configuration : %v", err)
+	}
+	if err := st.SavePosteConfig(ctx, "acme-srv01", PlatformWindows, "version: 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if pc, _ := st.PosteConfig(ctx, "acme-srv01"); pc.PosteSHA != "" || !pc.PosteAt.IsZero() {
+		t.Fatalf("poste inconnu attendu : %+v", pc)
+	}
+	if err := st.ImportPosteConfig(ctx, "acme-srv01", PlatformLinuxAMD64, "version: 1\n# poste\n", "ab12"); err != nil {
+		t.Fatal(err)
+	}
+	pc, err := st.PosteConfig(ctx, "acme-srv01")
+	if err != nil || pc.YAML != "version: 1\n# poste\n" || pc.PosteSHA != "ab12" || pc.PosteAt.IsZero() {
+		t.Fatalf("%+v %v", pc, err)
+	}
+	if b, _ := st.Bucket(ctx, "acme-srv01"); b.Platform != PlatformLinuxAMD64 {
+		t.Fatalf("système %q", b.Platform)
+	}
+	// Une modification dans la console garde l'empreinte de ce qui est sur le poste.
+	if err := st.SavePosteConfig(ctx, "acme-srv01", PlatformLinuxAMD64, "version: 1\n# console\n"); err != nil {
+		t.Fatal(err)
+	}
+	if pc, _ := st.PosteConfig(ctx, "acme-srv01"); pc.PosteSHA != "ab12" {
+		t.Fatalf("empreinte du poste perdue : %+v", pc)
+	}
+}
+
 func TestPlatform(t *testing.T) {
 	for _, c := range []struct {
 		p            Platform

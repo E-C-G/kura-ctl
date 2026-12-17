@@ -69,3 +69,7 @@ label.check { display: flex; flex-direction: row; align-items: center; gap: .4re
 label.check input { width: auto; margin: 0; }
 textarea.yaml { display: block; width: 100%; min-height: 540px; margin-top: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; }
 pre.flash.error { white-space: pre-wrap; }
+/* Différences d'une configuration importée du poste */
+pre.diff { white-space: pre; max-height: 520px; }
+pre.diff .diff-add { color: var(--ok); }
+pre.diff .diff-del { color: var(--crit); }
