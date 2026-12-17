@@ -13,6 +13,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 4 « Créer proprement » | bucket neuf depuis le modèle, avec Object Lock | **fait** |
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
+| 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -506,6 +507,45 @@ sudo systemctl start --no-block kura-sync.service   # première sauvegarde
 le coffre, vérifie l'accès au bucket, crée la tâche planifiée et l'icône (Windows) ou le
 compte `kura-agent` et le minuteur `kura-sync.timer` (Ubuntu), puis supprime le paquet. Une
 fois la première sauvegarde réussie, *Confirmer l'installation* sur la page du bucket.
+
+## Configuration modifiée sur le poste (lot 6)
+
+Sur un poste installé, la configuration peut changer sans passer par la console :
+`kura-agent config apply` ou *Modifier la configuration…* de l'icône (kura-agent 0.20). La
+console garde alors une version périmée, qu'un nouveau paquet d'installation réinstallerait.
+Elle suit donc l'empreinte de la configuration connue sur le poste (aux fins de ligne près),
+notée quand un paquet d'installation complète est créé, quand la configuration du poste est
+importée, ou quand elle est déclarée appliquée.
+
+**Importer.** Page du poste, *Importer la configuration du poste* :
+
+1. relever le texte sur le poste : icône Kura → *Afficher la configuration* (Bloc-notes),
+   Ctrl+A, Ctrl+C ; ou `type C:\ProgramData\Kura\config.yaml` en console d'administration ;
+   `sudo cat /etc/kura/config.yaml` sous Ubuntu ;
+2. le coller : il est vérifié comme une configuration saisie dans la console (même bucket,
+   système du poste, aucun secret en clair : la configuration ne référence ses secrets que par
+   `credential:<nom>`, aucun ne quitte le poste) ;
+3. l'aperçu montre les différences avec la version de la console ; retaper le nom du bucket
+   pour importer. Si la version de la console change entre l'aperçu et la confirmation,
+   l'import est refusé. La version remplacée de la console est gardée dans le journal d'audit.
+
+Rien n'est écrit chez Wasabi ni sur le poste.
+
+**Renvoyer une modification vers le poste.** Après une modification dans la console, la page du
+poste la signale « à appliquer » (et la page du bucket « à appliquer sur le poste ») et donne :
+
+- le `config.yaml` à télécharger ;
+- la commande à lancer sur le poste, dans son dossier (console d'administration, ou `sudo` sous
+  Ubuntu) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
+  configuration a encore changé sur le poste depuis, `config apply` refuse et n'écrase rien :
+  l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 ; une 0.20
+  refuse (« configuration modifiée ») : appliquer sans `--expect-sha256` après avoir comparé, ou
+  par l'éditeur de l'icône ;
+- *Appliquée sur le poste* (nom du bucket à retaper) pour le noter ; ou réimporter la
+  configuration du poste, ce qui le vérifie.
+
+Une configuration préparée avant cette version a une version du poste « inconnue » : l'importer
+une fois depuis le poste.
 
 ## Sécurité
 

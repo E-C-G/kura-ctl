@@ -578,6 +578,10 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		detail = "utilisateur " + user + " créé ; " + detail
 	}
 	audit(store.ResultOK, detail)
+	if install {
+		// Le paquet installe cette configuration : c'est désormais celle du poste.
+		_ = s.Store.SetPosteSHA(ctx, b.Name, poste.TextSHA256(cfgYAML))
+	}
 	token := randomToken()
 	file := fmt.Sprintf("%s-%s.kura", b.Name, now.Format("20060102"))
 	o.mu.Lock()

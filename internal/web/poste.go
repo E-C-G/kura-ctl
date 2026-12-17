@@ -45,6 +45,7 @@ type posteView struct {
 	UpdatedAt time.Time
 	Err       string // configuration enregistrée mais refusée par les règles actuelles
 	Checked   poste.Checked
+	Sync      posteSync
 }
 
 func (s *Server) posteFor(ctx context.Context, b store.Bucket) posteView {
@@ -55,7 +56,7 @@ func (s *Server) posteFor(ctx context.Context, b store.Bucket) posteView {
 	if err != nil {
 		return posteView{Err: err.Error()}
 	}
-	v := posteView{Saved: true, UpdatedAt: pc.UpdatedAt}
+	v := posteView{Saved: true, UpdatedAt: pc.UpdatedAt, Sync: syncOf(pc)}
 	if v.Checked, err = poste.Check(pc.YAML, b); err != nil {
 		v.Err = err.Error()
 	}
@@ -72,6 +73,8 @@ type posteEdit struct {
 	Platform  store.Platform   // système choisi dans le formulaire
 	Platforms []store.Platform // choix possibles
 	Template  bool             // modèle de départ affiché à la place de la configuration enregistrée
+	Sync      posteSync        // face à la configuration connue sur le poste
+	ApplyCmd  string           // commande config apply sur le poste
 }
 
 func (s *Server) postePage(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +92,8 @@ func (s *Server) postePage(w http.ResponseWriter, r *http.Request) {
 	pc, err := s.Store.PosteConfig(ctx, b.Name)
 	switch {
 	case err == nil:
-		d.Saved, d.UpdatedAt = true, pc.UpdatedAt
+		d.Saved, d.UpdatedAt, d.Sync = true, pc.UpdatedAt, syncOf(pc)
+		d.ApplyCmd = applyCommand(platformOr(b), pc.PosteSHA)
 		if !d.Template {
 			d.YAML = pc.YAML
 			if d.Checked, err = poste.Check(pc.YAML, b); err != nil {

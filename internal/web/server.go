@@ -253,6 +253,10 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /buckets/{name}/cles/{id}/{action}", s.keyAction)
 	app.HandleFunc("GET /buckets/{name}/poste", s.postePage)
 	app.HandleFunc("POST /buckets/{name}/poste", s.posteSubmit)
+	app.HandleFunc("GET /buckets/{name}/poste/importer", s.posteImportPage)
+	app.HandleFunc("POST /buckets/{name}/poste/importer", s.posteImportSubmit)
+	app.HandleFunc("GET /buckets/{name}/poste/config.yaml", s.posteDownload)
+	app.HandleFunc("POST /buckets/{name}/poste/appliquee", s.posteApplied)
 	app.HandleFunc("GET /buckets/{name}/kit/{token}", s.downloadKit)
 	mux.Handle("/", s.requireSession(app))
 	return s.guard(mux), nil

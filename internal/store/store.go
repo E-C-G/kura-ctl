@@ -134,6 +134,11 @@ var migrations = []string{
 	);`,
 	// 5 : système du poste (kit d'installation et règles de sa configuration).
 	`ALTER TABLE buckets ADD COLUMN platform TEXT NOT NULL DEFAULT 'windows';`,
+	// 6 : configuration connue sur le poste (importée du poste, ou installée par un paquet
+	// d'installation complète) : empreinte aux fins de ligne près (poste.TextSHA256) et
+	// date. Vide : inconnue.
+	`ALTER TABLE poste_configs ADD COLUMN poste_sha TEXT NOT NULL DEFAULT '';
+	ALTER TABLE poste_configs ADD COLUMN poste_at TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate() error {
@@ -608,18 +613,48 @@ type PosteConfig struct {
 	Bucket    string
 	YAML      string
 	UpdatedAt time.Time
+	// PosteSHA : empreinte (poste.TextSHA256) de la configuration connue sur le poste,
+	// importée du poste ou installée par un paquet ; vide : inconnue. PosteAt : sa date.
+	PosteSHA string
+	PosteAt  time.Time
 }
 
 // PosteConfig renvoie la configuration enregistrée (ErrNotFound : aucune).
 func (s *Store) PosteConfig(ctx context.Context, bucket string) (PosteConfig, error) {
 	var c PosteConfig
-	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT bucket, yaml, updated_at FROM poste_configs WHERE bucket = ?`, bucket).Scan(&c.Bucket, &c.YAML, &at)
+	var at, posteAt string
+	err := s.db.QueryRowContext(ctx, `SELECT bucket, yaml, updated_at, poste_sha, poste_at FROM poste_configs WHERE bucket = ?`, bucket).
+		Scan(&c.Bucket, &c.YAML, &at, &c.PosteSHA, &posteAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
 	c.UpdatedAt = parseTS(at)
+	if posteAt != "" {
+		c.PosteAt = parseTS(posteAt)
+	}
 	return c, err
+}
+
+// ImportPosteConfig remplace la configuration de la console par celle relevée sur le poste,
+// d'empreinte posteSHA : la console et le poste sont alors d'accord.
+func (s *Store) ImportPosteConfig(ctx context.Context, bucket string, platform Platform, yaml, posteSHA string) error {
+	if err := s.SavePosteConfig(ctx, bucket, platform, yaml); err != nil {
+		return err
+	}
+	return s.SetPosteSHA(ctx, bucket, posteSHA)
+}
+
+// SetPosteSHA note l'empreinte de la configuration désormais connue sur le poste
+// (importée, installée par un paquet, ou appliquée par config apply).
+func (s *Store) SetPosteSHA(ctx context.Context, bucket, posteSHA string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE poste_configs SET poste_sha = ?, poste_at = ? WHERE bucket = ?`, posteSHA, ts(s.now()), bucket)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // SavePosteConfig enregistre (ou remplace) la configuration du poste d'un bucket, et

@@ -4,6 +4,20 @@
 <p class="hint">Le <code>config.yaml</code> de kura-agent pour ce poste, vérifié avec le code même de l'agent. Il part dans le
   paquet d'installation complète ; {{if $d.Saved}}enregistré le {{datetime $d.UpdatedAt}} pour {{$d.Bucket.Platform.Label}}{{else}}pas encore enregistré{{end}}{{if $d.Template}} : modèle de départ ci-dessous pour {{$d.Platform.Label}}, à adapter (sources, horaire, comptes){{if $d.Saved}}, il ne remplace la configuration enregistrée qu'une fois vérifié et enregistré{{end}}{{end}}.</p>
 <p class="hint">Modèle de départ : {{range $i, $p := $d.Platforms}}{{if $i}} · {{end}}<a href="/buckets/{{$d.Bucket.Name}}/poste?systeme={{$p}}">{{$p.Label}}</a>{{end}}</p>
+<h2>Sur le poste</h2>
+{{if not $d.Saved}}<p class="hint">Poste déjà installé et configuration modifiée sur place ? <a href="/buckets/{{$d.Bucket.Name}}/poste/importer">Importer la configuration du poste</a> plutôt que de repartir du modèle.</p>
+{{else if not $d.Sync.Known}}<p class="hint">Configuration installée sur le poste inconnue de la console (préparée avant l'import, ou modifiée sur le poste par <code>config apply</code> ou l'icône) : <a href="/buckets/{{$d.Bucket.Name}}/poste/importer">importer la configuration du poste</a> avant de la modifier ici.</p>
+{{else if $d.Sync.Pending}}<p class="flash"><span class="badge sev-moyenne">à appliquer</span> Modifiée dans la console depuis la configuration connue sur le poste ({{datetime $d.Sync.PosteAt}}, empreinte <code>{{$d.Sync.PosteSHA}}</code>).</p>
+<p class="hint">1. <a href="/buckets/{{$d.Bucket.Name}}/poste/config.yaml">Télécharger config.yaml</a> et le copier sur le poste. 2. {{if $d.Bucket.Platform.Linux}}Dans un terminal{{else}}En console d'administration{{end}}, dans son dossier :</p>
+<pre class="doc">{{$d.ApplyCmd}}</pre>
+<p class="hint"><code>--expect-sha256</code> : refus si la configuration a encore changé sur le poste, rien n'est écrasé ; l'importer alors à nouveau. Cette empreinte, aux fins de ligne près, demande kura-agent 0.21 ou plus récent (avant : refus « configuration modifiée » ; appliquer sans <code>--expect-sha256</code> après avoir comparé à la main, ou par l'éditeur de l'icône). 3. Une fois appliquée :</p>
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/poste/appliquee" autocomplete="off" class="inline">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sha" value="{{$d.Sync.SHA}}">
+  <input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer">
+  <button class="small">Appliquée sur le poste</button>
+</form>
+<p class="hint">Ou <a href="/buckets/{{$d.Bucket.Name}}/poste/importer">réimporter la configuration du poste</a>, ce qui le vérifie.</p>
+{{else}}<p class="hint"><span class="badge ok">à jour</span> Identique à la configuration connue sur le poste ({{datetime $d.Sync.PosteAt}}). Modifiée depuis sur le poste ? <a href="/buckets/{{$d.Bucket.Name}}/poste/importer">Importer la configuration du poste</a>.</p>{{end}}
 {{with $d.Err}}<pre class="flash error doc">{{.}}</pre>{{end}}
 {{if not $d.Err}}{{with $d.Checked.Warnings}}<ul class="flash">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
 <form method="post" action="/buckets/{{$d.Bucket.Name}}/poste" autocomplete="off">
