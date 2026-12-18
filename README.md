@@ -478,7 +478,7 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.21, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.22, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
 kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
@@ -543,8 +543,8 @@ poste la signale « à appliquer » (et la page du bucket « à appliquer sur le
 - la commande à lancer sur le poste, dans son dossier (console d'administration, ou `sudo` sous
   Ubuntu) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
   configuration a encore changé sur le poste depuis, `config apply` refuse et n'écrase rien :
-  l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 (celle que
-  livre le kit) ; une 0.20
+  l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 ou plus récent
+  (le kit livre la 0.22) ; une 0.20
   refuse (« configuration modifiée ») : appliquer sans `--expect-sha256` après avoir comparé, ou
   par l'éditeur de l'icône ;
 - *Appliquée sur le poste* (nom du bucket à retaper) pour le noter ; ou réimporter la
