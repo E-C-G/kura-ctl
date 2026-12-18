@@ -9,7 +9,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | --- | --- | --- |
 | 1 « Observer » | usage, coûts, audit des réglages, journal ; aucune écriture chez Wasabi | **fait** |
 | 2 « Sécuriser l'existant » | clé `kura-ctl-admin`, stratégie de bucket, cycle de vie, rétention, clé de poste et paquet `.kura` | **fait** |
-| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows et Ubuntu, rotation guidée | **fait** |
+| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.23), rotation guidée | **fait** |
 | 4 « Créer proprement » | bucket neuf depuis le modèle, avec Object Lock | **fait** |
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
@@ -398,8 +398,8 @@ contre la console elle-même, au prix de ne jamais pouvoir effacer avant échéa
 **Configuration du poste.** Sur la page du bucket, *Préparer la configuration du poste* ouvre le
 `config.yaml` de kura-agent pour ce poste, prérempli à partir du bucket (bucket, endpoint,
 région, `aws_credentials: credential:wasabi`, une sauvegarde quotidienne à adapter). Le
-**système du poste** se choisit dans le même formulaire : Windows (64 bits), Ubuntu 24.04
-(amd64) ou Ubuntu 24.04 (arm64) ; un lien par système recharge le modèle de départ adapté
+**système du poste** se choisit dans le même formulaire : Windows (64 bits), Ubuntu 24.04 /
+Debian 12 (amd64) ou Ubuntu 24.04 / Debian 12 (arm64) ; un lien par système recharge le modèle de départ adapté
 (sources `D:/…` ou `/home/…`). *Vérifier et enregistrer* le contrôle avec le code même de
 l'agent (`pkg/config`), plus les règles de la console :
 
@@ -426,7 +426,7 @@ le code de l'agent, puis selon le système du poste :
 - outils (`tools`) et sources en chemins complets du système, jamais sur un partage réseau ni en
   snap ; sous Windows, `tools.zip` est 7-Zip (Info-ZIP n'y est plus maintenu) ;
 - `engine: sqlserver` sous Windows seulement ; pas de `socket` sous Windows ;
-- `docker_volume` sous Ubuntu seulement (Docker Engine en root) ; avertissement à
+- `docker_volume` sous Linux seulement (Docker Engine en root) ; avertissement à
   l'enregistrement : avec le gel (`pause: true`, défaut), le service rejoint le groupe `docker`,
   l'équivalent des droits root sur la machine ; avec `pause: false`, la copie n'est pas figée ;
 - un job envoie `${STAGING:<id>}`, jamais le clair d'une préparation chiffrée ;
@@ -467,13 +467,13 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 |---|---|---|
 | Windows | `kura-agent.exe`, `kura-agentw.exe` | dernière release de kura-agent de la série de la console, zip vérifié avec son `SHA256SUMS` |
 | Windows | `AWSCLIV2.msi` | `https://awscli.amazonaws.com/AWSCLIV2.msi` |
-| Ubuntu | `kura-agent_<version>_<arch>.deb` | dernière release de kura-agent de la série de la console, vérifié avec son `SHA256SUMS` |
-| Ubuntu | `awscli-exe-linux-<x86_64\|aarch64>.zip` et `.sig` | `https://awscli.amazonaws.com/`, la signature PGP avec le zip |
+| Linux | `kura-agent_<version>_<arch>.deb` | dernière release de kura-agent de la série de la console, vérifié avec son `SHA256SUMS` |
+| Linux | `awscli-exe-linux-<x86_64\|aarch64>.zip` et `.sig` | `https://awscli.amazonaws.com/`, la signature PGP avec le zip |
 | tous | `<bucket>-<date>.kura` | le paquet chiffré |
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.21, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.23, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
 kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
@@ -495,7 +495,7 @@ Sur un poste Windows, kit décompressé, dans une console d'administration :
 kura-agent.exe install --package acme-srv01-20261026.kura
 ```
 
-Sur un poste Ubuntu, kit décompressé, dans un terminal ouvert dans son dossier :
+Sur un poste Ubuntu 24.04 ou Debian 12, kit décompressé, dans un terminal ouvert dans son dossier :
 
 ```sh
 sudo apt install ./kura-agent_0.7.0_amd64.deb
@@ -503,9 +503,14 @@ sudo kura-agent install --package acme-portable01-20261026.kura
 sudo systemctl start --no-block kura-sync.service   # première sauvegarde
 ```
 
+Debian 12 (systemd 252) demande kura-agent 0.23 ou plus récent : le paquet des versions
+précédentes exige systemd 254 et `apt` le refuse. Sans `ImportCredential=` (systemd 254),
+l'agent déclare lui-même chaque secret du coffre au service (`LoadCredentialEncrypted=`, voir
+le README de kura-agent) ; le paquet `.kura` et la configuration sont les mêmes que sous Ubuntu.
+
 `install` demande le mot de passe, installe la CLI AWS si elle manque, range les secrets dans
 le coffre, vérifie l'accès au bucket, crée la tâche planifiée et l'icône (Windows) ou le
-compte `kura-agent` et le minuteur `kura-sync.timer` (Ubuntu), puis supprime le paquet. Une
+compte `kura-agent` et le minuteur `kura-sync.timer` (Linux), puis supprime le paquet. Une
 fois la première sauvegarde réussie, *Confirmer l'installation* sur la page du bucket.
 
 ## Configuration modifiée sur le poste (lot 6)
@@ -521,7 +526,7 @@ importée, ou quand elle est déclarée appliquée.
 
 1. relever le texte sur le poste : icône Kura → *Afficher la configuration* (Bloc-notes),
    Ctrl+A, Ctrl+C ; ou `type C:\ProgramData\Kura\config.yaml` en console d'administration ;
-   `sudo cat /etc/kura/config.yaml` sous Ubuntu ;
+   `sudo cat /etc/kura/config.yaml` sous Linux ;
 2. le coller : il est vérifié comme une configuration saisie dans la console (même bucket,
    système du poste, aucun secret en clair : la configuration ne référence ses secrets que par
    `credential:<nom>`, aucun ne quitte le poste) ;
@@ -536,10 +541,10 @@ poste la signale « à appliquer » (et la page du bucket « à appliquer sur le
 
 - le `config.yaml` à télécharger ;
 - la commande à lancer sur le poste, dans son dossier (console d'administration, ou `sudo` sous
-  Ubuntu) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
+  Linux) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
   configuration a encore changé sur le poste depuis, `config apply` refuse et n'écrase rien :
-  l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 (celle que
-  livre le kit) ; une 0.20
+  l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 ou plus
+  récent (le kit livre la série 0.23) ; une 0.20
   refuse (« configuration modifiée ») : appliquer sans `--expect-sha256` après avoir comparé, ou
   par l'éditeur de l'icône ;
 - *Appliquée sur le poste* (nom du bucket à retaper) pour le noter ; ou réimporter la
@@ -615,7 +620,7 @@ Arborescence :
 | `internal/wasabi` | lecture des réglages S3, API Stats, modèle de réglages et audit |
 | `internal/jobs` | relevés (réglages, usage), actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | configuration du poste : modèle, vérification (code de l'agent et règles de la console) |
-| `internal/kit` | kit d'installation (Windows, Ubuntu) : kura-agent et CLI AWS en cache, zip |
+| `internal/kit` | kit d'installation (Windows, Ubuntu, Debian) : kura-agent et CLI AWS en cache, zip |
 | `internal/web` | serveur local, sessions, pages (htmx, Chart.js embarqués) |
 
 ## Licences tierces

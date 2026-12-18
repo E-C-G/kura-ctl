@@ -7,7 +7,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/E-C-G/kura-agent v0.21.0
+	github.com/E-C-G/kura-agent v0.23.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/service/iam v1.71.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1

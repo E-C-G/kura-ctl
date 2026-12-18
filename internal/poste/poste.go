@@ -66,6 +66,10 @@ jobs:
     exclude:
       - "*$RECYCLE.BIN*"
       - "*System Volume Information*"
+    # Fichiers qu'un logiciel garde ouverts (base de gestion, classeur Excel) : tolérés
+    # sans mettre le job en échec, suivis jusqu'à leur envoi (rappel après 7 jours).
+    # locked_files:
+    #   tolerate: ["GESTION/*", "*.xlsx"]   # motifs relatifs à la source, comme exclude
 
 # Préparations avant les jobs (facultatif) : archive zip, export de base, chiffrement
 # gpg ou age. Outils installés sur le poste, déclarés par chemin complet ; le résultat
@@ -107,7 +111,7 @@ logging:
   retention_days: 90
 `
 
-const linuxTemplate = `# Configuration du poste %[1]s (bucket %[2]s, Ubuntu), préparée dans kura-ctl.
+const linuxTemplate = `# Configuration du poste %[1]s (bucket %[2]s, Ubuntu 24.04 ou Debian 12), préparée dans kura-ctl.
 # Aucun secret dans ce fichier : les valeurs des références credential:<nom> sont
 # saisies à la création du paquet d'installation et rangées dans le coffre du poste
 # (systemd-creds). La sauvegarde tourne sous le compte kura-agent, en lecture seule.

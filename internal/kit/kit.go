@@ -5,7 +5,7 @@
 //
 //	Windows   kura-agent.exe install --package <bucket>.kura
 //	          (kura-agent.exe, kura-agentw.exe, AWSCLIV2.msi)
-//	Ubuntu    sudo apt install ./kura-agent_<version>_<arch>.deb
+//	Linux     sudo apt install ./kura-agent_<version>_<arch>.deb
 //	          sudo kura-agent install --package <bucket>.kura
 //	          (paquet .deb, awscli-exe-linux-<arch>.zip et sa signature .sig)
 //
@@ -55,7 +55,7 @@ const (
 	// pkg/config et pkg/pack (go.mod). Le kit livre la dernière version publiée de cette
 	// série, correctifs compris, jamais une série plus récente : elle pourrait refuser
 	// une configuration que la console a acceptée (ou en lire le format autrement).
-	AgentSeries = "0.21"
+	AgentSeries = "0.23"
 
 	maxAWS      = 300 << 20
 	maxSig      = 64 << 10
@@ -80,7 +80,7 @@ var Windows = Target{OS: "windows", Arch: "amd64"}
 
 func (t Target) String() string { return t.OS + "/" + t.Arch }
 
-// Linux : poste Linux (Ubuntu), paquet .deb.
+// Linux : poste Linux (Ubuntu 24.04, Debian 12), paquet .deb.
 func (t Target) Linux() bool { return t.OS == "linux" }
 
 // awsArch : architecture dans le nom du zip de la CLI AWS pour Linux.

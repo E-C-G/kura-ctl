@@ -274,7 +274,7 @@ func TestLinuxPosteAndKit(t *testing.T) {
 		t.Fatalf("système : %q", b.Platform)
 	}
 	body := hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()
-	if !strings.Contains(body, "Ubuntu 24.04 (amd64)") || !strings.Contains(body, "sudo apt install") {
+	if !strings.Contains(body, "Ubuntu 24.04 / Debian 12 (amd64)") || !strings.Contains(body, "sudo apt install") {
 		t.Fatal("page du bucket sans le système du poste")
 	}
 
@@ -311,7 +311,7 @@ func TestLinuxPosteAndKit(t *testing.T) {
 		t.Error("fichiers Windows dans le kit Ubuntu")
 	}
 	readme := string(files["kura-acme-srv01/LISEZMOI.txt"])
-	for _, want := range []string{"Ubuntu 24.04 (amd64)", "sudo apt install ./kura-agent_0.7.0_amd64.deb", "sudo kura-agent install --package acme-srv01-", "systemctl start --no-block kura-sync.service"} {
+	for _, want := range []string{"Ubuntu 24.04 / Debian 12 (amd64)", "sudo apt install ./kura-agent_0.7.0_amd64.deb", "sudo kura-agent install --package acme-srv01-", "systemctl start --no-block kura-sync.service"} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("LISEZMOI sans %q :\n%s", want, readme)
 		}
