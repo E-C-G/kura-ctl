@@ -156,3 +156,30 @@ func TestWindowsAbs(t *testing.T) {
 		}
 	}
 }
+
+func TestLockedFilesWarning(t *testing.T) {
+	b := store.Bucket{Name: "acme-srv01", Region: "eu-central-2", Poste: "srv01"}
+	text := strings.Replace(Template(b), "    # locked_files:\n    #   tolerate:", "    locked_files:\n      tolerate:", 1)
+	text = strings.Replace(text, "    #   remind_after: 7d", "      remind_after: 7d", 1)
+	text = strings.Replace(text, `source: "D:/Donnees"`, `source: "E:/"`, 1)
+	c, err := Check(text, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := c.Config.Jobs[0].LockedFiles
+	if l == nil || len(l.Tolerate) != 2 || l.RemindAfter.Hours() != 168 {
+		t.Fatalf("locked_files mal lu : %+v", l)
+	}
+	found := false
+	for _, w := range c.Warnings {
+		if strings.Contains(w, "data : fichiers verrouillés tolérés") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("avertissement attendu : %v", c.Warnings)
+	}
+	if _, err := Check(strings.Replace(text, `tolerate: ["GESTION/*", "*.xlsx"]`, `tolerate: ["*"]`, 1), b); err == nil {
+		t.Error("tolerate: [\"*\"] accepté")
+	}
+}
