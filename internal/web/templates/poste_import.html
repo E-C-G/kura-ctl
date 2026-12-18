@@ -4,7 +4,7 @@
 <p class="hint">Quand la configuration a été modifiée sur le poste (<code>kura-agent config apply</code>, <em>Modifier la configuration…</em> de l'icône), la console ne le sait pas : importer ici le texte installé sur le poste avant de le modifier dans la console.</p>
 <ul class="notes">
   <li>Windows : icône Kura → <em>Afficher la configuration</em>, puis Ctrl+A et Ctrl+C ; ou, en console d'administration, <code>{{$d.ReadCmd}}</code>.</li>
-  <li>Ubuntu : <code>sudo cat /etc/kura/config.yaml</code>.</li>
+  <li>Ubuntu, Debian : <code>sudo cat /etc/kura/config.yaml</code>.</li>
   <li>La configuration n'y référence ses secrets que par <code>credential:&lt;nom&gt;</code> : aucun secret ne quitte le poste. Un secret en clair est refusé.</li>
 </ul>
 {{with $d.Err}}<p class="flash error">{{.}}</p>{{end}}

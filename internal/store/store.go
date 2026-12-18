@@ -334,7 +334,7 @@ func (p Platform) Arch() string {
 	return "amd64"
 }
 
-// Linux : poste sous Linux (Ubuntu).
+// Linux : poste sous Linux (Ubuntu 24.04 ou Debian 12).
 func (p Platform) Linux() bool { return p.OS() == "linux" }
 
 // Label : nom affiché.
@@ -343,9 +343,9 @@ func (p Platform) Label() string {
 	case PlatformWindows:
 		return "Windows (64 bits)"
 	case PlatformLinuxAMD64:
-		return "Ubuntu 24.04 (amd64)"
+		return "Ubuntu 24.04 / Debian 12 (amd64)"
 	case PlatformLinuxARM64:
-		return "Ubuntu 24.04 (arm64)"
+		return "Ubuntu 24.04 / Debian 12 (arm64)"
 	}
 	return string(p)
 }

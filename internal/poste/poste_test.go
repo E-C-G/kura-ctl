@@ -156,3 +156,23 @@ func TestWindowsAbs(t *testing.T) {
 		}
 	}
 }
+
+// kura-agent 0.22 : locked_files, commenté dans le modèle Windows, est accepté une fois
+// décommenté ; un motif qui tolère tout est refusé par le code de l'agent.
+func TestTemplateLockedFiles(t *testing.T) {
+	base := Template(bucket)
+	on := strings.Replace(base, "    # locked_files:\n    #   tolerate:", "    locked_files:\n      tolerate:", 1)
+	if on == base {
+		t.Fatal("exemple locked_files absent du modèle")
+	}
+	c, err := Check(on, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := c.Config.Jobs[0].LockedFiles; l == nil || strings.Join(l.Tolerate, ",") != "GESTION/*,*.xlsx" {
+		t.Fatalf("locked_files : %+v", l)
+	}
+	if _, err := Check(strings.Replace(on, `["GESTION/*", "*.xlsx"]`, `["*"]`, 1), bucket); err == nil {
+		t.Fatal(`tolerate: ["*"] accepté`)
+	}
+}

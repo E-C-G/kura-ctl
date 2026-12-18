@@ -90,11 +90,11 @@ const f = process.argv[2];
 
     // Poste Ubuntu : modèle Linux, système choisi, kit avec le paquet .deb.
     await page.goto(base + '/buckets/acme-srv01/poste');
-    await Promise.all([page.waitForNavigation(), page.click('text=Ubuntu 24.04 (amd64)')]);
+    await Promise.all([page.waitForNavigation(), page.click('text=Ubuntu 24.04 / Debian 12 (amd64)')]);
     const lyaml = await page.inputValue('textarea[name=yaml]');
     console.log('20. modèle Ubuntu', lyaml.includes('source: /home/'), await page.inputValue('select[name=platform]'));
     await Promise.all([page.waitForNavigation(), page.click('text=Vérifier et enregistrer')]);
-    console.log('21. configuration Ubuntu enregistrée', (await page.textContent('body')).includes('Ubuntu 24.04 (amd64)'));
+    console.log('21. configuration Ubuntu enregistrée', (await page.textContent('body')).includes('Ubuntu 24.04 / Debian 12 (amd64)'));
     // Deux clés au plus chez Wasabi : la plus ancienne est désactivée puis supprimée.
     const old = 'form[action$="/cles/AKIDPOSTE0001/desactiver"]';
     await page.fill(old + ' input[name=confirm]', 'acme-srv01');
@@ -106,7 +106,7 @@ const f = process.argv[2];
     await page.fill('form:has(input[name=secret-hc-url]) input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click('text=Créer une clé et le kit')]);
     const lbody = await page.textContent('body');
-    console.log('22. page du kit Ubuntu', lbody.includes('Sur le poste · Ubuntu 24.04 (amd64)'), lbody.includes('sudo apt install'), lbody.includes('sudo kura-agent install --package'), !lbody.includes('kura-agent.exe install'));
+    console.log('22. page du kit Ubuntu', lbody.includes('Sur le poste · Ubuntu 24.04 / Debian 12 (amd64)'), lbody.includes('sudo apt install'), lbody.includes('sudo kura-agent install --package'), !lbody.includes('kura-agent.exe install'));
     await page.screenshot({ path: f + '-kit-ubuntu.png', fullPage: true });
     const [ldl] = await Promise.all([page.waitForEvent('download'), page.click('text=Télécharger le kit')]);
     await ldl.saveAs(f + '-ubuntu.zip');
