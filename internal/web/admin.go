@@ -818,11 +818,13 @@ func (s *Server) adminKeySubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pw := r.PostFormValue("current")
-	if _, err := s.tryPassword(pw); err != nil {
+	old, err := s.tryPassword(pw)
+	if err != nil {
 		_ = s.Store.Audit(ctx, "changement de la clé d'administration", "console", store.ResultError, "mot de passe maître incorrect")
 		again("Mot de passe maître incorrect.")
 		return
 	}
+	k.Healthchecks = old.Healthchecks // la clé healthchecks reste
 	acc := s.NewAccount(wasabi.Keys{AccessKeyID: k.AccessKeyID, SecretAccessKey: k.SecretAccessKey})
 	vctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

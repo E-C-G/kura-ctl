@@ -59,6 +59,10 @@ type Server struct {
 	// Kit : composants du kit d'installation (kura-agent, CLI AWS) ; nil : kit
 	// indisponible, le paquet .kura reste téléchargeable seul.
 	Kit KitSource
+	// HCClient : client HTTP des appels à healthchecks (nil : client par défaut, 30 s).
+	HCClient *http.Client
+	// HCEvery : intervalle des relevés healthchecks (0 : healthchecks.Every).
+	HCEvery time.Duration
 
 	mu         sync.Mutex
 	hosts      map[string]bool // valeurs admises de l'en-tête Host
@@ -101,6 +105,8 @@ type unlocked struct {
 	idAt  time.Time
 	packs map[string]*pendingPack // paquets .kura à télécharger, par jeton
 	once  map[string]time.Time    // jetons de formulaire à usage unique
+
+	hc hcSession // relevés healthchecks (EVO-05)
 }
 
 // newOnce crée un jeton de formulaire à usage unique (valable 1 h).
@@ -279,6 +285,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /clients/{code}/prix", s.pricePreviewSubmit)
 	app.HandleFunc("POST /clients/{code}/prix/confirmer", s.priceApply)
 	app.HandleFunc("POST /settings/entete", s.companySubmit)
+	app.HandleFunc("POST /settings/healthchecks", s.hcSettingsSubmit)
+	app.HandleFunc("POST /settings/healthchecks/retirer", s.hcRemoveSubmit)
+	app.HandleFunc("POST /buckets/{name}/healthchecks", s.hcLinkSubmit)
 	mux.Handle("/", s.requireSession(app))
 	return s.guard(mux), nil
 }
@@ -394,7 +403,9 @@ func (s *Server) startSession(w http.ResponseWriter, k secrets.Keys, flash strin
 	s.mu.Lock()
 	old, hadSess := s.open, s.sess != nil
 	s.sess = sess
-	s.open = &unlocked{account: acc, runner: runner, ctx: ctx, cancel: cancel, packs: map[string]*pendingPack{}}
+	open := &unlocked{account: acc, runner: runner, ctx: ctx, cancel: cancel, packs: map[string]*pendingPack{}}
+	open.hc.key, open.hc.kick = k.Healthchecks, make(chan struct{}, 1)
+	s.open = open
 	s.mu.Unlock()
 	if old != nil {
 		old.cancel()
@@ -403,6 +414,7 @@ func (s *Server) startSession(w http.ResponseWriter, k secrets.Keys, flash strin
 		s.Log.Info("session précédente fermée", "raison", "nouvelle session")
 	}
 	go runner.Loop(ctx, RefreshEvery)
+	go s.hcLoop(open)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: sess.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 

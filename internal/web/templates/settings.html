@@ -23,6 +23,26 @@
   <button>Remplacer la clé d'administration</button>
 </form>
 </section>
+<section class="narrow" id="healthchecks">
+<h2>healthchecks (état des sauvegardes)</h2>
+{{$h := .Data.HC}}
+{{if $h.Configured}}<p><span class="badge ok">clé en lecture seule réglée</span> Projet lu sur <code>{{$h.Status.Base}}</code>{{if not $h.Status.OKAt.IsZero}}, dernier relevé le {{datetime $h.Status.OKAt}}{{end}}.</p>
+{{if $h.Blocked}}<p class="flash error">La clé donne les URL de ping (lecture et écriture) : relevés arrêtés. En régler une en lecture seule.</p>{{else}}{{with $h.Status.Error}}<p class="flash">Dernier relevé en erreur : {{.}}</p>{{end}}{{end}}
+{{else}}<p class="muted">Aucune clé réglée : la vue d'ensemble n'affiche pas la dernière sauvegarde des postes.</p>{{end}}
+<form method="post" action="/settings/healthchecks" hx-boost="false" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Mot de passe maître<input type="password" name="current" required autocomplete="current-password"></label>
+  <label>Adresse de l'API (instance auto-hébergée : son adresse en https)<input name="base" value="{{$h.Status.Base}}" required spellcheck="false"></label>
+  <label>Clé API en lecture seule du projet<input type="password" name="key" required autocomplete="off" spellcheck="false"></label>
+  <button>{{if $h.Configured}}Remplacer la clé{{else}}Enregistrer la clé{{end}}</button>
+</form>
+<p class="hint">Dans healthchecks : projet › <em>Settings</em> › <em>API Access</em> › <em>Create read-only API key</em>. Une clé en lecture et écriture est refusée : elle donne les URL de ping, qui suffisent à envoyer un faux succès. La clé est chiffrée avec la clé d'administration, derrière le mot de passe maître, et ne sort jamais du trousseau. Relevé toutes les 10 minutes tant que la console est déverrouillée ; rien n'est écrit chez healthchecks.</p>
+{{if $h.Configured}}<form method="post" action="/settings/healthchecks/retirer" hx-boost="false" autocomplete="off" class="inline-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Mot de passe maître<input type="password" name="current" required autocomplete="current-password"></label>
+  <button class="ghost">Retirer la clé</button>
+</form>{{end}}
+</section>
 <section class="narrow">
 <h2>Tarif Wasabi</h2>
 <form method="post" action="/settings">

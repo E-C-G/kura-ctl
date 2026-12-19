@@ -6,6 +6,39 @@
 
 {{with $d.GrowthAlerts}}<section class="alerts"><ul>{{range .}}<li class="{{sevclass .Severity}}"><span class="badge {{sevclass .Severity}}">{{.Severity}}</span> {{.Message}}</li>{{end}}</ul></section>{{end}}
 
+{{$h := $d.HC}}
+<section id="sauvegarde">
+  <h2>Dernière sauvegarde</h2>
+  {{if not $h.Configured}}<p class="muted">healthchecks non réglé : <a href="/settings#healthchecks">régler la clé en lecture seule</a> pour voir l'état des sauvegardes de ce poste.</p>
+  {{else}}
+  {{if $h.Blocked}}<p class="flash error">Relevés arrêtés : la clé healthchecks est en lecture et écriture (<a href="/settings#healthchecks">Réglages</a>).</p>{{else if $h.Stale}}<p class="flash error">Aucun relevé réussi depuis plus d'une heure{{with $h.Status.Error}} ({{.}}){{end}} : état du {{datetime $h.Cell.State.ReadAt}}.</p>{{end}}
+  <p><span class="{{$h.Cell.Class}}">{{$h.Cell.Label}}</span> <span class="hint">{{$h.Cell.Detail}}</span></p>
+  {{if $h.Cell.Link.UniqueKey}}
+  <table class="kv">
+    <tr><th>Check</th><td>{{with $h.Cell.State.Name}}{{.}}{{else}}—{{end}}{{with $h.Cell.State.Slug}} <span class="muted">({{.}})</span>{{end}} · lien {{$h.Cell.Link.How}} le {{date $h.Cell.Link.LinkedAt}}</td></tr>
+    <tr><th>Dernier signal</th><td>{{datetime $h.Cell.State.LastPing}}</td></tr>
+    <tr><th>Prochain attendu</th><td>{{datetime $h.Cell.State.NextPing}}{{with $h.Period}} <span class="muted">· {{.}}</span>{{end}}</td></tr>
+    <tr><th>Relevé</th><td>{{datetime $h.Cell.State.ReadAt}}</td></tr>
+  </table>
+  <p class="hint">Le bilan détaillé de chaque sauvegarde reste sur healthchecks : la console n'en lit que l'état. <a href="{{$h.Status.Base}}/" target="_blank" rel="noopener noreferrer">Ouvrir healthchecks</a>{{with $h.Cell.State.Slug}} et chercher le check « {{.}} »{{end}}.</p>
+  <form method="post" action="/buckets/{{$d.Name}}/healthchecks" hx-boost="false" class="inline-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delier">
+    <button class="ghost small">Délier ce check</button>
+  </form>
+  {{else if $d.HC.Cell.Webhook}}<p class="hint">Ce poste envoie son bilan par webhook (<code>notify.report.type</code>) : la console ne le suit pas.</p>
+  {{end}}
+  {{if and (not $h.Cell.Webhook) $h.Choices}}
+  <form method="post" action="/buckets/{{$d.Name}}/healthchecks" hx-boost="false" class="inline-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="lier">
+    <label>{{if $h.Cell.Link.UniqueKey}}Lier un autre check{{else}}Lier un check du projet{{end}}<select name="unique_key" required>
+      {{range $h.Choices}}<option value="{{.UniqueKey}}">{{.Label}}{{with .Tags}} · {{.}}{{end}}{{if .Suggested}} (nom du bucket){{end}}</option>{{end}}
+    </select></label>
+    <button>Lier</button>
+  </form>
+  {{else if and (not $h.Cell.Webhook) (not $h.Cell.Link.UniqueKey)}}<p class="hint">Aucun check libre dans le projet healthchecks{{if $h.Status.OKAt.IsZero}} (pas encore relevé){{end}}. Convention : slug du check = nom du bucket, tags <code>kura {{$d.ClientCode}}</code> ; le lien se fait alors au relevé suivant.</p>{{end}}
+  {{end}}
+</section>
+
 <section class="tiles">
   <div class="tile"><span>Facturé (dernier jour)</span><strong>{{bytes $d.Last.PaddedBytes}}</strong></div>
   <div class="tile"><span>Supprimé encore facturé</span><strong>{{bytes $d.Last.DeletedBytes}}</strong></div>

@@ -16,6 +16,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
+| EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste | **lot 1** (historique, bande des 90 jours et compteur par client : lot 2) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` | **lot 1** (sauvegardes réussies : lot 2 après EVO-05 ; dernier test de restauration : lot 3 après EVO-22) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -683,6 +684,73 @@ Ctrl+P sans le bouton n'est pas noté.
 viendra avec les postes macOS). Le lien vers le dernier certificat de PRA attend EVO-22 : la
 fiche dit « aucun test enregistré ».
 
+## État des postes (EVO-05)
+
+La console montre, pour chaque poste, si sa **dernière sauvegarde** a réussi et quand, sans
+ouvrir healthchecks.io à côté. kura-agent ne change pas : il continue d'envoyer `/start`, le
+succès ou `/fail` avec le bilan, et `/log`. La console **lit** l'état des checks avec une clé
+API **en lecture seule** du projet healthchecks ; elle n'envoie aucun ping et ne modifie aucun
+check. Un seul projet healthchecks (une seule clé) pour toute la console.
+
+**Régler la clé** (*Réglages › healthchecks*) : dans healthchecks, projet › *Settings* ›
+*API Access* › *Create read-only API key*, puis la saisir avec le mot de passe maître.
+L'adresse de l'API est `https://healthchecks.io` par défaut ; une instance auto-hébergée se
+règle par son adresse, en HTTPS seulement. À l'enregistrement, la console lit la liste des
+checks : si la réponse contient l'UUID (`uuid`) ou l'URL de ping (`ping_url`) d'un check, la
+clé est en lecture et écriture et elle est **refusée** (« créer une clé en lecture seule… ») :
+avec elle, la console pourrait envoyer un faux succès. Le même contrôle a lieu à chaque
+relevé : une telle réponse arrête les relevés jusqu'à une nouvelle clé. La clé est chiffrée
+**avec la clé d'administration Wasabi**, dans le trousseau, derrière le mot de passe maître :
+elle n'est jamais dans la base, le journal d'audit, les journaux, un paquet `.kura`, une fiche
+ou un rapport. *Retirer la clé* (même section) fait passer tous les postes « non suivis » ; les
+liens restent pour une prochaine clé du même projet. Changer le mot de passe maître ou la clé
+d'administration garde la clé healthchecks.
+
+**Lien poste–check.** La console ne connaît pas l'URL de ping d'un poste (elle n'est que dans
+le paquet `.kura`, sous `credential:hc-url`) et la clé en lecture seule ne donne pas l'UUID du
+check : le lien se fait par le **`unique_key`** du check, noté une fois par poste.
+
+- **Automatique** : au relevé, un poste sans lien est lié au check dont le slug ou le nom est
+  égal au nom du bucket, s'il est le seul et qu'il n'est lié à aucun autre poste. Convention
+  pour les nouveaux postes : slug du check = nom du bucket, tags `kura <code client>`.
+- **Manuel** : la section *Dernière sauvegarde* de la page du poste liste les checks du projet
+  qui ne sont liés à aucun autre poste (celui au nom du bucket en tête) ; *Lier* enregistre le
+  lien et relève l'état tout de suite.
+- **Contrôle** : un check ne peut être lié qu'à un seul poste. Un check lié qui disparaît de
+  l'API fait passer le poste en « check introuvable ». *Délier ce check* le fait passer
+  « non suivi » ; il n'est alors plus lié automatiquement.
+- Un poste sans check lié, ou dont la configuration envoie le bilan par webhook
+  (`notify.report.type: webhook`), affiche « non suivi », jamais « OK ».
+
+Chaque réglage de clé, retrait, lien et déliaison laisse une ligne au journal d'audit (sans la
+clé).
+
+**Relevés.** Tant que la console est déverrouillée : `GET /api/v3/checks/` au déverrouillage,
+puis toutes les 10 minutes (un appel par relevé, quel que soit le nombre de postes, loin de la
+limite d'environ 100 appels par minute). Console fermée ou verrouillée, rien n'est relevé : la
+clé n'est déchiffrée qu'à l'ouverture. En cas d'erreur (réseau, 401, 429), la console garde le
+dernier état connu, avec sa date ; au-delà d'une heure sans relevé réussi, un bandeau le
+signale.
+
+**Affichage.**
+
+- **Vue d'ensemble** : colonne *Dernière sauvegarde* : OK, En retard (délai de grâce), Échec
+  ou absente (`down` : échec envoyé par `/fail`, ou rien reçu à temps), En pause, Nouveau
+  (aucun signal depuis la création du check), Non suivi, Check introuvable, avec la date du
+  dernier signal ; « sauvegarde en cours » après un `/start`. Les postes en défaut (échec,
+  introuvable, en retard) sont en tête, et leur nombre s'affiche en haut de la page.
+- **Page du poste** : état, check lié et comment, dernier signal, prochain attendu, période et
+  délai de grâce, date du relevé ; lien vers healthchecks pour lire le bilan détaillé, que la
+  console ne lit jamais (il demande une clé en lecture et écriture).
+
+Un `/start` n'avance pas le « dernier signal » chez healthchecks (seuls le succès et `/fail`
+le font ; vérifié dans le code de healthchecks, `Check.ping`) : il ne passe pas un poste en OK.
+
+**Lot 2** (à venir) : changements d'état gardés sans limite (l'API n'en garde que trois mois),
+jours avec une sauvegarde réussie pour le rapport mensuel (EVO-13, lot 2), bande des 90 jours
+sur la page du poste (jours « non relevé » quand la console était fermée) et compteur par
+client.
+
 ## Rapport mensuel par client (EVO-13)
 
 Un **PDF par client et par mois calendaire** (du 1er au dernier jour, heure de Paris), qui
@@ -780,6 +848,10 @@ PDF, en français et en anglais.
   d'identification Windows, Trousseau macOS, Secret Service sous Linux) : AES-256-GCM,
   clé dérivée du mot de passe maître par PBKDF2-SHA256 (600 000 itérations). La clé
   Wasabi n'est déchiffrée qu'en mémoire, tant que la console est déverrouillée.
+- **Clé healthchecks** (EVO-05) en lecture seule seulement, chiffrée avec la clé
+  d'administration ; appels en HTTPS seulement, depuis le serveur de la console (la politique
+  de sécurité du contenu du navigateur ne change pas). La console ne garde ni URL de ping ni
+  UUID de check, seulement le `unique_key`, qui ne permet pas de pinguer.
 - **Une seule session** : cookie `HttpOnly`, `SameSite=Strict` ; jeton anti-CSRF sur
   chaque formulaire ; contrôle de l'origine des requêtes ; politique de sécurité du
   contenu sans script en ligne ; page non intégrable dans un cadre.
@@ -798,7 +870,8 @@ Keyring, KWallet…). Sur un serveur sans interface ou sous WSL, elle le signale
 configuration.
 
 La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients et prix de vente,
-réglages relevés, historique d'usage, en-tête et logo des rapports, empreintes des rapports
+réglages relevés, historique d'usage, adresse de l'API healthchecks, `unique_key` et dernier
+état du check de chaque poste, en-tête et logo des rapports, empreintes des rapports
 produits, journal d'audit.
 
 ## Développement

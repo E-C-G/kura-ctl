@@ -6,6 +6,12 @@
 </div>
 <p class="muted">Dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
 
+{{if $d.HC.Configured}}
+{{if $d.HC.Blocked}}<p class="flash error">healthchecks : la clé donne les URL de ping des checks (lecture et écriture). Relevés arrêtés : régler une clé en lecture seule dans les <a href="/settings#healthchecks">Réglages</a>.</p>
+{{else if $d.HC.Stale}}<p class="flash error">{{if $d.HC.Status.OKAt.IsZero}}État des sauvegardes jamais relevé{{else}}État des sauvegardes relevé le {{datetime $d.HC.Status.OKAt}}, aucun relevé réussi depuis plus d'une heure{{end}}{{with $d.HC.Status.Error}} : {{.}}{{end}}. L'état affiché est le dernier connu.</p>{{end}}
+<p class="hc-summary">{{if $d.HC.Faults}}<span class="badge sev-haute">{{$d.HC.Faults}} poste(s) en défaut</span>{{else}}<span class="badge ok">aucun poste en défaut</span>{{end}} <span class="muted">· état healthchecks relevé le {{datetime $d.HC.Status.OKAt}}</span></p>
+{{else}}<p class="muted">Dernière sauvegarde des postes : <a href="/settings#healthchecks">régler la clé healthchecks en lecture seule</a> pour la voir ici.</p>{{end}}
+
 {{with $d.Alerts}}
 <section class="alerts">
   <h2>Alertes</h2>
@@ -29,9 +35,10 @@
 <section>
   <h2>Buckets</h2>
   <table>
-    <thead><tr><th>Client</th><th>Bucket</th><th>Région</th><th class="num">Facturé</th><th class="num">Supprimé facturé</th><th class="num">Objets</th><th class="num">Coût mensuel</th><th>Écarts au modèle</th><th>Dernier jour</th></tr></thead>
-    <tbody>{{range $d.Buckets}}
-      <tr><td>{{.ClientCode}}</td><td><a href="/buckets/{{.Name}}">{{.Name}}</a>{{with .Poste}} <span class="muted">({{.}})</span>{{end}}</td><td>{{.Region}}</td>
+    <thead><tr><th>Client</th><th>Bucket</th><th>Dernière sauvegarde</th><th>Région</th><th class="num">Facturé</th><th class="num">Supprimé facturé</th><th class="num">Objets</th><th class="num">Coût mensuel</th><th>Écarts au modèle</th><th>Dernier jour</th></tr></thead>
+    <tbody>{{range $d.Rows}}
+      <tr><td>{{.ClientCode}}</td><td><a href="/buckets/{{.Name}}">{{.Name}}</a>{{with .Poste}} <span class="muted">({{.}})</span>{{end}}</td>
+        <td><span class="{{.HC.Class}}">{{.HC.Label}}</span> <span class="hint">{{.HC.Detail}}</span></td><td>{{.Region}}</td>
         <td class="num">{{bytes .Last.PaddedBytes}}</td><td class="num">{{bytes .Last.DeletedBytes}}</td><td class="num">{{.Last.Objects}}</td>
         <td class="num">{{money .MonthCost $cur}}</td>
         <td>{{range $sev, $n := .BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}{{if .AuditedAt.IsZero}}<span class="muted">pas encore relevé</span>{{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</td>

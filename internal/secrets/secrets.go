@@ -1,4 +1,5 @@
-// Package secrets garde la clé d'administration Wasabi de la console.
+// Package secrets garde la clé d'administration Wasabi de la console, et la clé API
+// en lecture seule de healthchecks (EVO-05).
 //
 // La clé est chiffrée (AES-256-GCM) avec une clé dérivée du mot de passe maître
 // (PBKDF2-SHA256), puis rangée dans le trousseau du système : Gestionnaire
@@ -43,10 +44,13 @@ var (
 	ErrWrongPassword = errors.New("mot de passe maître incorrect")
 )
 
-// Keys est la clé d'administration Wasabi.
+// Keys est la clé d'administration Wasabi, et la clé API en lecture seule du projet
+// healthchecks (EVO-05) quand elle est réglée : chiffrées ensemble, derrière le même
+// mot de passe maître.
 type Keys struct {
 	AccessKeyID     string `json:"access_key_id"`
 	SecretAccessKey string `json:"secret_access_key"`
+	Healthchecks    string `json:"healthchecks_key,omitempty"`
 }
 
 // Valid vérifie que les deux parties sont présentes.

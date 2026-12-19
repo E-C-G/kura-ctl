@@ -188,6 +188,31 @@ var migrations = []string{
 	CREATE INDEX report_issued_client ON report_issued(client_code, month);
 	ALTER TABLE access_keys ADD COLUMN last_used_at TEXT;
 	ALTER TABLE access_keys ADD COLUMN last_used_read_at TEXT;`,
+	// 11 : état des postes lu chez healthchecks (EVO-05, lot 1). hc_links : check lié à
+	// chaque poste, par son unique_key (clé en lecture seule : ni UUID ni URL de ping) ;
+	// unique_key NULL : poste délié à la main, pas de lien automatique. hc_state :
+	// dernier état relevé de ce check (status « missing » : check introuvable).
+	`CREATE TABLE hc_links (
+		bucket      TEXT PRIMARY KEY REFERENCES buckets(name),
+		unique_key  TEXT UNIQUE,
+		how         TEXT NOT NULL,
+		linked_at   TEXT NOT NULL
+	);
+	CREATE TABLE hc_state (
+		bucket      TEXT PRIMARY KEY REFERENCES buckets(name),
+		unique_key  TEXT NOT NULL,
+		name        TEXT NOT NULL DEFAULT '',
+		slug        TEXT NOT NULL DEFAULT '',
+		status      TEXT NOT NULL,
+		started     INTEGER NOT NULL DEFAULT 0,
+		last_ping   TEXT,
+		next_ping   TEXT,
+		timeout     INTEGER NOT NULL DEFAULT 0,
+		schedule    TEXT NOT NULL DEFAULT '',
+		tz          TEXT NOT NULL DEFAULT '',
+		grace       INTEGER NOT NULL DEFAULT 0,
+		read_at     TEXT NOT NULL
+	);`,
 }
 
 func (s *Store) migrate() error {
