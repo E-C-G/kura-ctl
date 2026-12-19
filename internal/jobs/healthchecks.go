@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	_ "time/tzdata" // fuseau de Paris même sans base des fuseaux (Windows)
 
 	"github.com/E-C-G/kura-ctl/internal/healthchecks"
 	"github.com/E-C-G/kura-ctl/internal/poste"
@@ -154,6 +155,10 @@ func PollHC(ctx context.Context, st *store.Store, c *healthchecks.Client, now ti
 	for _, ch := range checks {
 		byKey[ch.UniqueKey] = ch
 	}
+	prev, err := st.HCStates(ctx)
+	if err != nil {
+		return res, err
+	}
 	var states []store.HCState
 	for _, b := range buckets {
 		l, has := links[b.Name]
@@ -190,6 +195,25 @@ func PollHC(ctx context.Context, st *store.Store, c *healthchecks.Client, now ti
 	}
 	if err := st.SaveHCStates(ctx, states); err != nil {
 		return res, err
+	}
+	// Jours relevés (lot 2) : un jour compte un succès quand le dernier signal avance
+	// ce jour-là et que le check est up. Un /start n'avance pas le dernier signal
+	// (healthchecks, Check.ping) ; un /fail l'avance, mais passe le check à down.
+	today := ParisDay(now)
+	for _, h := range states {
+		if h.Status == store.HCMissing {
+			continue
+		}
+		p, had := prev[h.Bucket]
+		advanced := !h.LastPing.IsZero() && (!had || p.UniqueKey != h.UniqueKey || h.LastPing.After(p.LastPing))
+		if advanced && h.Status == healthchecks.StatusUp {
+			if err := st.NoteHCDay(ctx, h.Bucket, ParisDay(h.LastPing), true, ""); err != nil {
+				return res, err
+			}
+		}
+		if err := st.NoteHCDay(ctx, h.Bucket, today, false, h.Status); err != nil {
+			return res, err
+		}
 	}
 	_ = st.SetSetting(ctx, SettingHCOKAt, now.UTC().Format(time.RFC3339))
 	_ = st.SetSetting(ctx, SettingHCError, "")
@@ -231,4 +255,118 @@ func LoadHCStatus(ctx context.Context, st *store.Store) HCStatus {
 		h.Base = healthchecks.DefaultBase
 	}
 	return h
+}
+
+// Paris : fuseau des jours relevés (comme le rapport mensuel).
+var Paris = func() *time.Location {
+	l, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		panic(err) // time/tzdata est embarqué
+	}
+	return l
+}()
+
+// ParisDay : jour de Paris d'un instant, AAAA-MM-JJ.
+func ParisDay(t time.Time) string { return t.In(Paris).Format("2006-01-02") }
+
+// HCFlipsEvery : intervalle des relevés des changements d'état.
+const HCFlipsEvery = time.Hour
+
+// PollHCFlips relève les changements d'état de chaque check lié et ajoute les nouveaux
+// à l'historique de son poste. Un check introuvable est passé.
+func PollHCFlips(ctx context.Context, st *store.Store, c *healthchecks.Client) (added int, err error) {
+	links, err := st.HCLinks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	buckets, err := st.Buckets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, b := range buckets {
+		l := links[b.Name]
+		if l.UniqueKey == "" {
+			continue
+		}
+		flips, err := c.Flips(ctx, l.UniqueKey)
+		if errors.Is(err, healthchecks.ErrCheckNotFound) {
+			continue
+		}
+		if err != nil {
+			return added, err
+		}
+		fs := make([]store.HCFlip, len(flips))
+		for i, f := range flips {
+			fs[i] = store.HCFlip{At: f.At, Up: f.Up}
+		}
+		n, err := st.AddHCFlips(ctx, b.Name, fs)
+		if err != nil {
+			return added, err
+		}
+		added += n
+	}
+	return added, nil
+}
+
+// Cases de la bande des jours.
+const (
+	DayOK     = "ok"     // au moins un succès
+	DayFail   = "fail"   // échec (passage à down, ou down en fin de jour)
+	DayNone   = "none"   // relevé, rien reçu
+	DayUnread = "unread" // non relevé (console fermée)
+	DayBefore = "before" // avant le suivi du poste
+)
+
+// HCBandDay : un jour de la bande.
+type HCBandDay struct {
+	Day  string
+	Kind string
+}
+
+// HCBand renvoie les n derniers jours (de Paris) d'un poste, le plus ancien d'abord.
+// since : début du suivi (lien au check) ; zéro : aucun.
+func HCBand(ctx context.Context, st *store.Store, bucket string, since, now time.Time, n int) ([]HCBandDay, error) {
+	end := now.In(Paris)
+	start := time.Date(end.Year(), end.Month(), end.Day()-(n-1), 12, 0, 0, 0, Paris)
+	from, to := start.Format("2006-01-02"), end.Format("2006-01-02")
+	days, err := st.HCDays(ctx, bucket, from, to)
+	if err != nil {
+		return nil, err
+	}
+	byDay := map[string]store.HCDay{}
+	for _, d := range days {
+		byDay[d.Day] = d
+	}
+	flips, err := st.HCFlips(ctx, bucket, start.AddDate(0, 0, -1), 0)
+	if err != nil {
+		return nil, err
+	}
+	down := map[string]bool{}
+	for _, f := range flips {
+		if !f.Up {
+			down[ParisDay(f.At)] = true
+		}
+	}
+	sinceDay := ""
+	if !since.IsZero() {
+		sinceDay = ParisDay(since)
+	}
+	out := make([]HCBandDay, 0, n)
+	for i := 0; i < n; i++ {
+		day := start.AddDate(0, 0, i).Format("2006-01-02")
+		d, read := byDay[day]
+		k := DayUnread
+		switch {
+		case read && d.Success:
+			k = DayOK
+		case down[day] || read && d.EndStatus == healthchecks.StatusDown:
+			k = DayFail
+		case read:
+			k = DayNone
+		case sinceDay == "" || day < sinceDay:
+			k = DayBefore
+		}
+		out = append(out, HCBandDay{Day: day, Kind: k})
+	}
+	return out, nil
 }

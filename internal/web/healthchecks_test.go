@@ -3,7 +3,9 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -30,8 +32,12 @@ type fakeHC struct {
 	checks []map[string]any
 	fail   int // code de réponse forcé (0 : 200)
 	calls  int
+	flips  map[string][]map[string]any // slug → changements d'état, le plus récent d'abord
 	ts     *httptest.Server
 }
+
+// uk : unique_key d'un check du faux projet (SHA-1 du slug, comme une vraie clé).
+func uk(slug string) string { return fmt.Sprintf("%x", sha1.Sum([]byte(slug))) }
 
 func newFakeHC(t *testing.T) *fakeHC {
 	f := &fakeHC{}
@@ -40,6 +46,16 @@ func newFakeHC(t *testing.T) *fakeHC {
 		defer f.mu.Unlock()
 		f.calls++
 		key := r.Header.Get("X-Api-Key")
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v3/checks/"); ok && strings.HasSuffix(rest, "/flips/") && key == hcROKey && f.fail == 0 {
+			for _, c := range f.checks {
+				if c["unique_key"] == strings.TrimSuffix(rest, "/flips/") {
+					json.NewEncoder(w).Encode(map[string]any{"flips": append([]map[string]any{}, f.flips[c["slug"].(string)]...)})
+					return
+				}
+			}
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v3/checks/" || (key != hcROKey && key != hcRWKey) {
 			http.Error(w, `{"error": "wrong api key"}`, http.StatusUnauthorized)
 			return
@@ -82,7 +98,7 @@ func (f *fakeHC) set(slug, status string, lastPing time.Time) {
 	}
 	f.checks = append(f.checks, map[string]any{"name": slug, "slug": slug, "tags": "kura acme", "status": status,
 		"started": false, "last_ping": lp, "next_ping": nil, "timeout": 86400, "grace": 3600,
-		"unique_key": "uk-" + slug})
+		"unique_key": uk(slug)})
 }
 
 func (f *fakeHC) setFail(code int) { f.mu.Lock(); f.fail = code; f.mu.Unlock() }
@@ -175,7 +191,7 @@ func TestHealthchecksState(t *testing.T) {
 	// acme-srv01 : check au nom du bucket, lié sans intervention ; acme-srv03 en webhook
 	// ne l'est pas, même si un check porte son nom ; acme-srv02 n'a pas de check à son nom.
 	links, _ := hn.st.HCLinks(ctx)
-	if l := links["acme-srv01"]; l.UniqueKey != "uk-acme-srv01" || l.How != store.HCLinkAuto {
+	if l := links["acme-srv01"]; l.UniqueKey != uk("acme-srv01") || l.How != store.HCLinkAuto {
 		t.Fatalf("lien automatique : %+v", links)
 	}
 	if _, ok := links["acme-srv03"]; ok {
@@ -193,20 +209,20 @@ func TestHealthchecksState(t *testing.T) {
 
 	// Lien manuel en deux clics : la page du poste propose les checks libres.
 	page := hn.do("GET", "/buckets/acme-srv02", nil, nil).Body.String()
-	if !strings.Contains(page, `value="uk-srv02-compta"`) || strings.Contains(page, `value="uk-acme-srv01"`) {
+	if !strings.Contains(page, `value="`+uk("srv02-compta")+`"`) || strings.Contains(page, `value="`+uk("acme-srv01")+`"`) {
 		t.Fatalf("choix des checks :\n%s", page)
 	}
 	link := func(bucket, uk string) {
 		t.Helper()
 		expectRedirect(t, hn.do("POST", "/buckets/"+bucket+"/healthchecks", url.Values{"csrf": {tok}, "action": {"lier"}, "unique_key": {uk}}, nil), "/buckets/"+bucket)
 	}
-	link("acme-srv02", "uk-srv02-compta")
+	link("acme-srv02", uk("srv02-compta"))
 	if row := hn.overviewRow("acme-srv02"); !strings.Contains(row, "En retard") {
 		t.Fatalf("acme-srv02 en retard :\n%s", row)
 	}
 	// Un check déjà lié à un autre poste est refusé.
-	link("acme-srv02", "uk-acme-srv01")
-	if links, _ := hn.st.HCLinks(ctx); links["acme-srv02"].UniqueKey != "uk-srv02-compta" {
+	link("acme-srv02", uk("acme-srv01"))
+	if links, _ := hn.st.HCLinks(ctx); links["acme-srv02"].UniqueKey != uk("srv02-compta") {
 		t.Fatalf("check lié à deux postes : %+v", links)
 	}
 
@@ -324,5 +340,120 @@ func TestHealthchecksState(t *testing.T) {
 		if bytes.Contains(b, []byte(hcROKey)) || bytes.Contains(b, []byte(hcRWKey)) {
 			t.Fatalf("clé dans %s", f)
 		}
+	}
+}
+
+func (f *fakeHC) flip(slug string, at time.Time, up bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.flips == nil {
+		f.flips = map[string][]map[string]any{}
+	}
+	u := 0
+	if up {
+		u = 1
+	}
+	f.flips[slug] = append([]map[string]any{{"timestamp": at.UTC().Format("2006-01-02T15:04:05+00:00"), "up": u}}, f.flips[slug]...)
+}
+
+func (f *fakeHC) started(slug string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.checks {
+		if c["slug"] == slug {
+			c["started"] = on
+		}
+	}
+}
+
+// Historique (lot 2) : jours de succès, jours non relevés, changements d'état gardés
+// au-delà des trois mois de healthchecks, bande des 90 jours et compteur par client.
+func TestHealthchecksHistory(t *testing.T) {
+	hn := newHarness(t)
+	hn.srv.Idle = 1000 * time.Hour // plusieurs jours simulés sans verrouillage
+	hc := newFakeHC(t)
+	hn.srv.HCClient, hn.srv.HCEvery = hc.ts.Client(), time.Hour
+	hn.do("POST", "/setup", setupForm("un mot de passe solide", "SECRET"), nil)
+	tok := hn.csrf("/buckets")
+	imp := url.Values{"csrf": {tok}, "bucket": {"acme-srv01"}, "client_code": {"acme"}, "client_name": {"Acme"}, "poste": {"SRV01"}}
+	expectRedirect(t, hn.do("POST", "/buckets/import", imp, nil), "/buckets/acme-srv01")
+	ctx := context.Background()
+
+	day := func(d int) time.Time { return time.Date(2026, 10, 26+d, 2, 0, 0, 0, time.UTC) } // 3 h à Paris
+	hc.set("acme-srv01", "up", day(0))
+	// Un changement d'état ancien, que healthchecks effacera ensuite.
+	old := time.Date(2026, 6, 1, 3, 0, 0, 0, time.UTC)
+	hc.flip("acme-srv01", old, false)
+	hc.flip("acme-srv01", old.Add(5*time.Hour), true)
+	tok = hn.csrf("/settings")
+	ro := hcForm(tok, hcROKey)
+	ro.Set("base", hc.ts.URL)
+	expectRedirect(t, hn.do("POST", "/settings/healthchecks", ro, nil), "/settings")
+	poll := func() {
+		t.Helper()
+		if err := hn.hcPoll(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll() // 26 oct. : succès de la nuit (lien automatique, puis changements d'état)
+	poll()
+	if fl, _ := hn.st.HCFlips(ctx, "acme-srv01", time.Time{}, 0); len(fl) != 2 {
+		t.Fatalf("changements d'état : %+v", fl)
+	}
+
+	// 27 oct. : un /start seul n'avance pas le dernier signal : rien reçu.
+	hn.advance(24 * time.Hour)
+	hc.started("acme-srv01", true)
+	poll()
+	// 28 oct. : /fail, le dernier signal avance mais le check est down : échec.
+	hn.advance(24 * time.Hour)
+	hc.started("acme-srv01", false)
+	hc.set("acme-srv01", "down", day(2))
+	hc.flip("acme-srv01", day(2), false)
+	hn.advance(time.Hour) // relevé horaire des changements d'état
+	poll()
+	// 29 oct. : succès.
+	hn.advance(23 * time.Hour)
+	hc.set("acme-srv01", "up", day(3))
+	hc.flip("acme-srv01", day(3), true)
+	poll()
+	// 30 et 31 oct. : console fermée. 1er nov. : succès.
+	hn.advance(72 * time.Hour)
+	hc.set("acme-srv01", "up", day(6))
+	// healthchecks a effacé les changements de juin : la console les garde.
+	hc.mu.Lock()
+	hc.flips["acme-srv01"] = hc.flips["acme-srv01"][:2]
+	hc.mu.Unlock()
+	poll()
+
+	ok, read, err := hn.st.HCSuccessDays(ctx, "acme-srv01", "2026-10-01", "2026-10-31")
+	if err != nil || ok != 2 || read != 4 {
+		t.Fatalf("octobre : %d succès sur %d jours relevés (%v), 2 sur 4 attendus", ok, read, err)
+	}
+	if ok, read, _ := hn.st.HCSuccessDays(ctx, "acme-srv01", "2026-11-01", "2026-11-30"); ok != 1 || read != 1 {
+		t.Fatalf("novembre : %d sur %d", ok, read)
+	}
+	fl, _ := hn.st.HCFlips(ctx, "acme-srv01", time.Time{}, 0)
+	if len(fl) != 4 || !fl[len(fl)-1].At.Equal(old) {
+		t.Fatalf("changements d'état gardés : %+v", fl)
+	}
+
+	page := hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()
+	want := map[string]string{"26 oct. 2026": "succès", "27 oct. 2026": "rien reçu", "28 oct. 2026": "échec",
+		"29 oct. 2026": "succès", "30 oct. 2026": "non relevé (console fermée)", "1 nov. 2026": "succès", "20 oct. 2026": "avant le suivi"}
+	for d, k := range want {
+		if !strings.Contains(page, `title="`+d+` : `+k+`"`) {
+			i := strings.Index(page, `title="`+d)
+			t.Errorf("bande : %s %s absent : %.80s", d, k, page[max(i, 0):])
+		}
+	}
+	if n := strings.Count(page, `<span class="day day-`) - 5; n != BandDays {
+		t.Errorf("bande de %d jours", n)
+	}
+	if !strings.Contains(page, "3 jour(s) avec une sauvegarde réussie") || !strings.Contains(page, "retour à OK") {
+		t.Fatalf("page du poste :\n%s", page)
+	}
+	if body := hn.do("GET", "/clients/acme", nil, nil).Body.String(); !strings.Contains(body, "1 OK") {
+		t.Fatalf("page du client :\n%s", body)
 	}
 }

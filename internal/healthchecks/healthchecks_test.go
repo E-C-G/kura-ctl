@@ -103,3 +103,26 @@ func TestChecksErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFlips(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/checks/a6c7b0a8a66bed0df66abfdab3c77736861703ee/flips/":
+			w.Write([]byte(`{"flips":[{"timestamp":"2026-10-28T02:00:05+00:00","up":0},{"timestamp":"2026-10-20T08:00:00+00:00","up":1}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	c := &Client{Base: ts.URL, Key: "k", HTTP: ts.Client()}
+	fl, err := c.Flips(context.Background(), "a6c7b0a8a66bed0df66abfdab3c77736861703ee")
+	if err != nil || len(fl) != 2 || fl[0].Up || !fl[1].Up || !fl[0].At.Equal(time.Date(2026, 10, 28, 2, 0, 5, 0, time.UTC)) {
+		t.Fatalf("%+v %v", fl, err)
+	}
+	if _, err := c.Flips(context.Background(), "b6c7b0a8a66bed0df66abfdab3c77736861703ee"); !errors.Is(err, ErrCheckNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := c.Flips(context.Background(), "../checks"); err == nil {
+		t.Fatal("unique_key invalide accepté")
+	}
+}

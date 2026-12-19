@@ -133,7 +133,8 @@ type clientView struct {
 	Buckets []store.Bucket
 	Price   store.SalePrice
 	Issued  []store.ReportIssued
-	Month   string // mois proposé pour produire un rapport
+	Month   string   // mois proposé pour produire un rapport
+	HC      hcCounts // dernière sauvegarde des postes suivis (EVO-05)
 }
 
 func (s *Server) clientPage(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +166,13 @@ func (s *Server) clientData(w http.ResponseWriter, r *http.Request) (clientView,
 		s.fail(w, r, err)
 		return clientView{}, false
 	}
+	var tracked []store.Bucket
+	for _, b := range d.Buckets {
+		if b.RemovedAt.IsZero() {
+			tracked = append(tracked, b)
+		}
+	}
+	d.HC = s.hcCountsFor(ctx, tracked)
 	return d, true
 }
 

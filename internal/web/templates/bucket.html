@@ -20,6 +20,12 @@
     <tr><th>Prochain attendu</th><td>{{datetime $h.Cell.State.NextPing}}{{with $h.Period}} <span class="muted">· {{.}}</span>{{end}}</td></tr>
     <tr><th>Relevé</th><td>{{datetime $h.Cell.State.ReadAt}}</td></tr>
   </table>
+  {{with $h.Band}}<h3>90 derniers jours <span class="muted">· {{$h.BandOK}} jour(s) avec une sauvegarde réussie</span></h3>
+  <div class="band" role="img" aria-label="État des 90 derniers jours">{{range .}}<span class="day day-{{.Kind}}" title="{{.Title}}"></span>{{end}}</div>
+  <p class="hint band-legend"><span class="day day-ok"></span> succès <span class="day day-fail"></span> échec <span class="day day-none"></span> rien reçu <span class="day day-unread"></span> non relevé (console fermée) <span class="day day-before"></span> avant le suivi. Un jour compte un succès quand la console voit le dernier signal avancer ce jour-là, check OK (heure de Paris).</p>{{end}}
+  {{with $h.Flips}}<h3>Changements d'état</h3>
+  <table class="kv">{{range .}}<tr><th>{{datetime .At}}</th><td>{{if .Up}}<span class="badge ok">retour à OK</span>{{else}}<span class="badge sev-haute">échec ou absente</span>{{end}}{{with .Since}} <span class="muted">après {{.}}</span>{{end}}</td></tr>{{end}}</table>
+  <p class="hint">Gardés dans la console sans limite ; healthchecks n'en garde que trois mois.</p>{{end}}
   <p class="hint">Le bilan détaillé de chaque sauvegarde reste sur healthchecks : la console n'en lit que l'état. <a href="{{$h.Status.Base}}/" target="_blank" rel="noopener noreferrer">Ouvrir healthchecks</a>{{with $h.Cell.State.Slug}} et chercher le check « {{.}} »{{end}}.</p>
   <form method="post" action="/buckets/{{$d.Name}}/healthchecks" hx-boost="false" class="inline-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delier">
