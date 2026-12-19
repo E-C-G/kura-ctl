@@ -236,3 +236,25 @@ func TestKeyAlerts(t *testing.T) {
 		t.Fatalf("alerte de rotation absente : %+v", ov.Alerts)
 	}
 }
+
+// Un bucket retiré du suivi n'est plus relevé, ni compté, ni signalé (clés comprises).
+func TestRemovedBucketLeavesRefreshAndOverview(t *testing.T) {
+	st, r, _, _ := setup(t)
+	ctx := context.Background()
+	st.AddKey(ctx, store.AccessKey{ID: "AKIDOLD", UserName: "kura-acme-srv01", Bucket: "acme-srv01", CredentialName: "wasabi"})
+	if err := st.RemoveBucket(ctx, "acme-srv01"); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := r.Refresh(ctx); err != nil || len(rep.Errors) != 0 {
+		t.Fatalf("actualisation : %+v %v", rep, err)
+	}
+	ov, err := BuildOverview(ctx, st, Pricing{PerTB: 7}, time.Now().AddDate(0, 0, 4))
+	if err != nil || len(ov.Buckets) != 0 {
+		t.Fatalf("vue d'ensemble : %+v %v", ov.Buckets, err)
+	}
+	for _, a := range ov.Alerts {
+		if a.Bucket == "acme-srv01" {
+			t.Fatalf("alerte d'un bucket retiré : %+v", a)
+		}
+	}
+}

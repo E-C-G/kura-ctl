@@ -251,6 +251,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /buckets/{name}/cles", s.createKey)
 	app.HandleFunc("GET /buckets/{name}/paquet/{token}", s.downloadPack)
 	app.HandleFunc("POST /buckets/{name}/cles/{id}/{action}", s.keyAction)
+	app.HandleFunc("GET /buckets/{name}/retirer", s.removePreview)
+	app.HandleFunc("POST /buckets/{name}/retirer", s.removeApply)
 	app.HandleFunc("GET /buckets/{name}/poste", s.postePage)
 	app.HandleFunc("POST /buckets/{name}/poste", s.posteSubmit)
 	app.HandleFunc("GET /buckets/{name}/poste/importer", s.posteImportPage)

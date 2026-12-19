@@ -139,6 +139,9 @@ var migrations = []string{
 	// date. Vide : inconnue.
 	`ALTER TABLE poste_configs ADD COLUMN poste_sha TEXT NOT NULL DEFAULT '';
 	ALTER TABLE poste_configs ADD COLUMN poste_at TEXT NOT NULL DEFAULT '';`,
+	// 7 : bucket retiré du suivi après sa suppression chez Wasabi. La ligne reste, avec
+	// son usage, ses clés et sa configuration : historique et facturation.
+	`ALTER TABLE buckets ADD COLUMN removed_at TEXT;`,
 }
 
 func (s *Store) migrate() error {
@@ -296,6 +299,7 @@ type Bucket struct {
 	CollectedAt    time.Time // zéro : jamais collecté
 	CollectError   string    // erreur de la dernière collecte ("" : réussie)
 	Platform       Platform  // système du poste
+	RemovedAt      time.Time // zéro : suivi ; sinon retiré du suivi (supprimé chez Wasabi)
 }
 
 // Platform : système et architecture du poste d'un bucket.
@@ -362,20 +366,29 @@ func (s *Store) ImportBucket(ctx context.Context, b Bucket) error {
 
 const bucketCols = `name, region, client_code, poste, imported_at, COALESCE(audited_at, ''),
 	COALESCE(settings_json, ''), COALESCE(deviations_json, ''), audit_error,
-	COALESCE(collected_at, ''), collect_error, platform`
+	COALESCE(collected_at, ''), collect_error, platform, COALESCE(removed_at, '')`
 
 func scanBucket(sc interface{ Scan(...any) error }) (Bucket, error) {
 	var b Bucket
-	var imported, audited, collected string
+	var imported, audited, collected, removed string
 	err := sc.Scan(&b.Name, &b.Region, &b.ClientCode, &b.Poste, &imported, &audited, &b.SettingsJSON, &b.DeviationsJSON, &b.AuditError,
-		&collected, &b.CollectError, &b.Platform)
-	b.ImportedAt, b.AuditedAt, b.CollectedAt = parseTS(imported), parseTS(audited), parseTS(collected)
+		&collected, &b.CollectError, &b.Platform, &removed)
+	b.ImportedAt, b.AuditedAt, b.CollectedAt, b.RemovedAt = parseTS(imported), parseTS(audited), parseTS(collected), parseTS(removed)
 	return b, err
 }
 
-// Buckets renvoie les buckets importés, par client puis nom.
+// Buckets renvoie les buckets suivis (importés et pas retirés), par client puis nom.
 func (s *Store) Buckets(ctx context.Context) ([]Bucket, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+bucketCols+` FROM buckets ORDER BY client_code, name`)
+	return s.bucketList(ctx, `WHERE removed_at IS NULL ORDER BY client_code, name`)
+}
+
+// RemovedBuckets renvoie les buckets retirés du suivi, les plus récents d'abord.
+func (s *Store) RemovedBuckets(ctx context.Context) ([]Bucket, error) {
+	return s.bucketList(ctx, `WHERE removed_at IS NOT NULL ORDER BY removed_at DESC, name`)
+}
+
+func (s *Store) bucketList(ctx context.Context, where string) ([]Bucket, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bucketCols+` FROM buckets `+where)
 	if err != nil {
 		return nil, err
 	}
@@ -391,13 +404,37 @@ func (s *Store) Buckets(ctx context.Context) ([]Bucket, error) {
 	return out, rows.Err()
 }
 
-// Bucket renvoie un bucket importé.
+// Bucket renvoie un bucket suivi ; un bucket retiré du suivi est ErrNotFound
+// (RemovedBucket le donne).
 func (s *Store) Bucket(ctx context.Context, name string) (Bucket, error) {
-	b, err := scanBucket(s.db.QueryRowContext(ctx, `SELECT `+bucketCols+` FROM buckets WHERE name = ?`, name))
+	return s.oneBucket(ctx, name, `removed_at IS NULL`)
+}
+
+// RemovedBucket renvoie un bucket retiré du suivi.
+func (s *Store) RemovedBucket(ctx context.Context, name string) (Bucket, error) {
+	return s.oneBucket(ctx, name, `removed_at IS NOT NULL`)
+}
+
+func (s *Store) oneBucket(ctx context.Context, name, cond string) (Bucket, error) {
+	b, err := scanBucket(s.db.QueryRowContext(ctx, `SELECT `+bucketCols+` FROM buckets WHERE name = ? AND `+cond, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Bucket{}, ErrNotFound
 	}
 	return b, err
+}
+
+// RemoveBucket retire un bucket du suivi : il sort des listes, des actualisations et
+// de la vue d'ensemble ; son usage, ses clés et sa configuration restent en base.
+// ErrNotFound s'il n'est pas suivi (inconnu, ou déjà retiré).
+func (s *Store) RemoveBucket(ctx context.Context, name string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE buckets SET removed_at = ? WHERE name = ? AND removed_at IS NULL`, ts(s.now()), name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // SaveCollect enregistre le résultat de la dernière collecte de l'usage.

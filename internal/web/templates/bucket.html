@@ -131,4 +131,10 @@
   </table>
   {{if and $d.Recent $d.CollectError}}<p class="flash error">Dernière collecte en échec : {{$d.CollectError}}</p>{{end}}
 </section>
+
+<section>
+  <h2 id="retirer">Retirer du suivi</h2>
+  {{if $d.Missing}}<p class="flash error">Le dernier relevé n'a pas trouvé ce bucket chez Wasabi. S'il a été supprimé : <a href="/buckets/{{$d.Name}}/retirer">le retirer du suivi</a> (la console vérifie d'abord qu'il n'existe plus).</p>
+  {{else}}<p class="hint">Pour un bucket supprimé chez Wasabi : <a href="/buckets/{{$d.Name}}/retirer">retirer du suivi</a>. La console vérifie d'abord qu'il n'existe plus ; elle ne supprime jamais de bucket.</p>{{end}}
+</section>
 {{end}}
