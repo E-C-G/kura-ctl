@@ -1,0 +1,29 @@
+{{define "content"}}{{$d := .Data}}
+<p><a href="/buckets/{{$d.Bucket.Name}}">← {{$d.Bucket.Name}}</a></p>
+<h1>Retirer du suivi <span class="muted">· {{$d.Bucket.Name}}</span></h1>
+<p>Pour un bucket <strong>supprimé chez Wasabi</strong> : la console cesse de le relever et de le compter dans la vue d'ensemble. Elle ne supprime rien chez Wasabi.</p>
+<ul class="notes">
+  <li>Vérifié à l'instant : le bucket n'est plus dans la liste du compte Wasabi, et aucune clé créée par la console pour son poste n'y est encore active.</li>
+  <li>Conservés en base : l'usage collecté (historique et facturation : Wasabi facture encore les données supprimées depuis moins de 90 jours), les clés et la configuration du poste.</li>
+  <li>Le poste qui sauvegardait dans ce bucket finit chaque exécution en erreur : le désinstaller (<code>kura-agent uninstall</code>) ou le diriger vers un autre bucket.</li>
+  <li>Noté au journal d'audit. Un bucket recréé plus tard sous le même nom ne pourra pas être importé à nouveau.</li>
+</ul>
+{{with $d.Blocked}}<p class="flash error">{{.}}</p>{{end}}
+{{with $d.Keys}}
+<table>
+  <thead><tr><th>Clé encore active</th><th>Utilisateur</th><th>Dernière utilisation</th></tr></thead>
+  <tbody>{{range .}}<tr><td><code>{{.ID}}</code></td><td>{{.UserName}}</td><td>{{if .LastUsed.IsZero}}<span class="muted">non indiquée</span>{{else}}{{datetime .LastUsed}}{{end}}</td></tr>{{end}}</tbody>
+</table>
+<p><a href="/buckets/{{$d.Bucket.Name}}#cles">Désactiver ces clés (Clés du poste)</a></p>
+{{end}}
+{{if not $d.Blocked}}
+<section class="narrow">
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/retirer" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Pour retirer ce bucket du suivi, retaper son nom
+    <input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Bucket.Name}}"></label>
+  <button>Retirer du suivi</button>
+</form>
+</section>
+{{end}}
+{{end}}

@@ -8,6 +8,14 @@
     <tbody>{{range $d.Imported}}<tr><td>{{.ClientCode}}</td><td><a href="/buckets/{{.Name}}">{{.Name}}</a></td><td>{{or .Poste "—"}}</td><td>{{.Region}}</td><td>{{date .ImportedAt}}</td><td>{{datetime .AuditedAt}}</td></tr>{{end}}</tbody>
   </table>
   {{else}}<p class="muted">Aucun bucket importé pour l'instant.</p>{{end}}
+  {{with $d.Removed}}
+  <h3>Retirés du suivi</h3>
+  <p class="hint">Supprimés chez Wasabi : ni relevés ni comptés dans la vue d'ensemble ; leur usage, leurs clés et leur configuration restent en base (journal d'audit).</p>
+  <table>
+    <thead><tr><th>Client</th><th>Bucket</th><th>Poste</th><th>Région</th><th>Importé le</th><th>Retiré le</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.ClientCode}}</td><td>{{.Name}}</td><td>{{or .Poste "—"}}</td><td>{{.Region}}</td><td>{{date .ImportedAt}}</td><td>{{datetime .RemovedAt}}</td></tr>{{end}}</tbody>
+  </table>
+  {{end}}
 </section>
 <section>
   <h2>Créer un bucket</h2>

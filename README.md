@@ -14,6 +14,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
+| 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -36,6 +37,8 @@ bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal 
   Les jours où la console est restée fermée sont rattrapés.
 - **Journal d'audit** : chaque action (déverrouillage, import, relevé, réglages)
   est consignée dans la base, sans possibilité de modification ni de suppression.
+- **Retrait du suivi** d'un bucket supprimé chez Wasabi (voir plus bas) : il n'est plus
+  relevé ni compté, son historique reste en base.
 
 Coût estimé, selon la formule publiée par Wasabi : chaque jour,
 `max(stockage actif du compte, 1 To) + stockage supprimé encore facturé`, le stockage
@@ -552,6 +555,33 @@ poste la signale « à appliquer » (et la page du bucket « à appliquer sur le
 
 Une configuration préparée avant cette version a une version du poste « inconnue » : l'importer
 une fois depuis le poste.
+
+## Bucket supprimé chez Wasabi
+
+La console ne supprime jamais de bucket. Un bucket supprimé chez Wasabi (depuis sa console)
+reste suivi par kura-ctl : chaque actualisation le trouve « introuvable » et l'alerte revient.
+La page du bucket le signale quand le dernier relevé ou la dernière collecte ne l'ont pas
+trouvé, et propose *Retirer du suivi* (`/buckets/<nom>/retirer`) :
+
+1. la console relit à l'instant la liste des buckets du compte : si le bucket y est encore,
+   ou si la liste est illisible, rien n'est retiré ;
+2. elle relit les clés créées pour son poste : tant que l'une est encore active chez Wasabi,
+   rien n'est retiré. Les désactiver d'abord (*Clés du poste*, sur la même page) : après le
+   retrait, la page du bucket n'existe plus ;
+3. le nom du bucket est retapé pour confirmer ; le retrait est noté au journal d'audit.
+
+Le bucket quitte alors la vue d'ensemble, les alertes (clés comprises) et les actualisations ;
+la page *Buckets* le liste parmi les « Retirés du suivi », avec la date. Sa ligne reste en base,
+avec l'usage collecté, les clés et la configuration du poste (migration 7 : colonne
+`removed_at`). L'utilisateur `kura-<bucket>` reste chez Wasabi (ses clés désactivées) : le
+supprimer dans la console Wasabi s'il ne sert plus, kura-ctl ne supprime pas d'utilisateur. Le
+poste qui sauvegardait dans ce bucket finit chaque exécution en erreur : le désinstaller
+(`kura-agent uninstall`) ou le diriger vers un autre bucket.
+
+Limites : le coût estimé ne compte plus ce bucket, alors que Wasabi facture encore ses données
+supprimées depuis moins de 90 jours (la facture Wasabi fait foi) ; un bucket recréé plus tard
+sous le même nom ne peut pas être importé (son usage se mêlerait à l'historique de l'ancien) ;
+un retrait ne s'annule pas depuis la console.
 
 ## Sécurité
 

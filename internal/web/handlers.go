@@ -297,6 +297,7 @@ type bucketsData struct {
 	ListError  string
 	SuggestFor map[string]string
 	// Création d'un bucket (lot 4).
+	Removed       []store.Bucket // retirés du suivi (supprimés chez Wasabi)
 	CanCreate     bool
 	CreateBlocked string // pourquoi la création est indisponible
 	Regions       []wasabi.Region
@@ -311,6 +312,7 @@ func (s *Server) bucketsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := bucketsData{Imported: ov.Buckets, SuggestFor: map[string]string{}, Regions: wasabi.Regions}
+	d.Removed, _ = s.Store.RemovedBuckets(ctx)
 	d.Clients, _ = s.Store.Clients(ctx)
 	if o := s.current(); o != nil {
 		adm := s.adminState(ctx, o)
@@ -359,6 +361,13 @@ func (s *Server) importBucket(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.Store.Bucket(ctx, name); err == nil { // double clic, second onglet…
 		redirect(w, r, "/buckets/"+name)
+		return
+	}
+	if old, err := s.Store.RemovedBucket(ctx, name); err == nil {
+		// Un bucket recréé sous ce nom mêlerait son usage à l'historique de l'ancien.
+		s.flash(r, "Rien n'a été importé : un bucket de ce nom a été retiré du suivi le "+old.RemovedAt.Local().Format("02/01/2006")+
+			" et son historique est en base ; un bucket recréé sous le même nom n'est pas pris en charge.")
+		redirect(w, r, "/buckets")
 		return
 	}
 	if clientName == "" {
@@ -418,6 +427,7 @@ type bucketData struct {
 	Keys     keysView
 	PosteCfg posteView
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
+	Missing  bool            // le dernier relevé ou la dernière collecte n'ont pas trouvé le bucket
 }
 
 func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
@@ -442,6 +452,7 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 	d.Pricing = s.pricing(ctx)
 	d.Keys = s.keysFor(ctx, s.current(), d.Bucket)
 	d.PosteCfg = s.posteFor(ctx, d.Bucket)
+	d.Missing = missingAtWasabi(d.Bucket)
 	d.Fixes = map[string]bool{}
 	for _, dev := range d.Deviations {
 		for what, codes := range fixedCodes {

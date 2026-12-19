@@ -67,7 +67,8 @@ type fakeAccount struct {
 	usedErr  error                // GetAccessKeyLastUsed indisponible
 	other    map[string]string    // utilisateur → autre droit (stratégie, groupe…)
 	created  []wasabi.BucketInfo  // buckets créés par la console
-	failOn   map[string]error     // écriture à faire échouer (« create », « retention »…)
+	failOn   map[string]error     // écriture à faire échouer (« create », « retention »…) ; « list » : liste des buckets
+	gone     map[string]bool      // buckets supprimés chez Wasabi (absents de la liste)
 }
 
 func newFakeAccount(k wasabi.Keys) *fakeAccount {
@@ -81,7 +82,16 @@ func (f *fakeAccount) ListBuckets(context.Context) ([]wasabi.BucketInfo, error) 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]wasabi.BucketInfo{{Name: "acme-srv01", Region: "eu-central-1", Created: time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)}}, f.created...), nil
+	if err := f.failOn["list"]; err != nil {
+		return nil, err
+	}
+	var out []wasabi.BucketInfo
+	for _, b := range append([]wasabi.BucketInfo{{Name: "acme-srv01", Region: "eu-central-1", Created: time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)}}, f.created...) {
+		if !f.gone[b.Name] {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 func (f *fakeAccount) CreateBucket(_ context.Context, name, region string) error {
 	f.mu.Lock()

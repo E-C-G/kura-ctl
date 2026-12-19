@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -226,5 +227,52 @@ func TestPlatform(t *testing.T) {
 		if c.p.OS() != c.goos || c.p.Arch() != c.arch || c.p.Linux() != c.linux || c.p.Valid() != c.valid || c.p.Label() == "" {
 			t.Errorf("%q : %s %s %v %v", c.p, c.p.OS(), c.p.Arch(), c.p.Linux(), c.p.Valid())
 		}
+	}
+}
+
+// Un bucket retiré du suivi sort des listes et de Bucket, mais sa ligne, son usage et
+// ses clés restent en base.
+func TestRemoveBucket(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	s.EnsureClient(ctx, Client{Code: "acme", Name: "Acme"})
+	for _, n := range []string{"acme-srv01", "acme-srv02"} {
+		if err := s.ImportBucket(ctx, Bucket{Name: n, Region: "eu-central-1", ClientCode: "acme"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.UpsertUsage(ctx, []Usage{{Bucket: "acme-srv02", Day: "2026-12-01", PaddedBytes: 42}})
+	s.AddKey(ctx, AccessKey{ID: "AKID2", UserName: "kura-acme-srv02", Bucket: "acme-srv02", CredentialName: "wasabi"})
+
+	if err := s.RemoveBucket(ctx, "acme-srv02"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveBucket(ctx, "acme-srv02"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second retrait : %v", err)
+	}
+	if err := s.RemoveBucket(ctx, "inconnu"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bucket inconnu : %v", err)
+	}
+	if bs, _ := s.Buckets(ctx); len(bs) != 1 || bs[0].Name != "acme-srv01" {
+		t.Fatalf("buckets suivis : %+v", bs)
+	}
+	if _, err := s.Bucket(ctx, "acme-srv02"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bucket retiré encore servi : %v", err)
+	}
+	r, err := s.RemovedBucket(ctx, "acme-srv02")
+	if err != nil || r.RemovedAt.IsZero() {
+		t.Fatalf("bucket retiré : %+v %v", r, err)
+	}
+	if _, err := s.RemovedBucket(ctx, "acme-srv01"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bucket suivi vu comme retiré : %v", err)
+	}
+	if rs, _ := s.RemovedBuckets(ctx); len(rs) != 1 || rs[0].Name != "acme-srv02" {
+		t.Fatalf("buckets retirés : %+v", rs)
+	}
+	if u, _ := s.UsageRange(ctx, "acme-srv02", "2026-11-01", "2026-12-31"); len(u) != 1 {
+		t.Fatalf("usage perdu : %+v", u)
+	}
+	if k, err := s.Key(ctx, "AKID2"); err != nil || k.Bucket != "acme-srv02" {
+		t.Fatalf("clé perdue : %+v %v", k, err)
 	}
 }

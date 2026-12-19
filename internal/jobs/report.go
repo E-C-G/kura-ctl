@@ -175,7 +175,14 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 	if err != nil {
 		return ov, err
 	}
+	tracked := map[string]bool{}
+	for _, b := range buckets {
+		tracked[b.Name] = true
+	}
 	for _, k := range keys {
+		if !tracked[k.Bucket] { // bucket retiré du suivi
+			continue
+		}
 		switch {
 		case k.Status == store.KeyIssued && now.Sub(k.CreatedAt) > KeyConfirmAfter:
 			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.Medium, Bucket: k.Bucket, Message: fmt.Sprintf(
