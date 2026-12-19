@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -87,8 +88,15 @@ func ValidateBase(raw string) (string, error) {
 	case u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/"):
 		return "", errors.New("adresse de l'API : seulement https://<hôte>[:port], sans chemin ni identifiant")
 	}
-	return "https://" + u.Host, nil
+	base := "https://" + u.Host
+	if !baseRe.MatchString(base) {
+		return "", errors.New("adresse de l'API : nom d'hôte invalide")
+	}
+	return base, nil
 }
+
+// baseRe : adresse d'API admise, https://<hôte ou adresse IPv4>[:port].
+var baseRe = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$`)
 
 // ValidKey : forme d'une clé API healthchecks (32 caractères, lettres, chiffres, « _ » ou « - »).
 func ValidKey(k string) bool {
@@ -124,12 +132,13 @@ const maxBody = 8 << 20
 // Checks renvoie les checks du projet de la clé. ErrReadWrite si la réponse
 // contient l'UUID ou l'URL de ping d'un check : la clé n'est pas en lecture seule.
 func (c *Client) Checks(ctx context.Context) ([]Check, error) {
+	// L'adresse vient des réglages : seulement https://<hôte>[:port], contrôlé ici aussi.
+	if !baseRe.MatchString(c.Base) {
+		return nil, errors.New("adresse de l'API : HTTPS obligatoire, https://<hôte>[:port] sans chemin")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/api/v3/checks/", nil)
 	if err != nil {
 		return nil, err
-	}
-	if !strings.HasPrefix(req.URL.String(), "https://") {
-		return nil, errors.New("adresse de l'API : HTTPS obligatoire")
 	}
 	req.Header.Set("X-Api-Key", c.Key)
 	req.Header.Set("Accept", "application/json")
