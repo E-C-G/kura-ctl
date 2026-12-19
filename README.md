@@ -352,6 +352,9 @@ d'accès, remise dans un paquet `.kura` chiffré (AES-256-GCM, PBKDF2-SHA256) :
   jamais une plus récente ; une clé désactivée reste réactivable,
   et devient supprimable après 7 jours. Une ancienne clé créée à la main dans Wasabi se
   désactive dans la console Wasabi (la console n'a de droits que sur les utilisateurs `kura-*`).
+- la colonne *Dernière utilisation* affiche la date que donne Wasabi, ou « inconnue » quand il
+  n'en donne pas (date pas encore mise à jour, lecture impossible, clé inactive) : l'absence de
+  date ne prouve pas que la clé n'a jamais servi.
 
 ```json
 {

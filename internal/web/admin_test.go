@@ -322,3 +322,36 @@ func TestCreateKeyGuards(t *testing.T) {
 		t.Fatalf("clés créées malgré les refus : %d en base, %d chez Wasabi", len(keys), hn.last().n)
 	}
 }
+
+// EVO-33 : sans date chez Wasabi, la dernière utilisation est « inconnue », pas « jamais » :
+// Wasabi met cette date à jour avec retard, et sa lecture peut échouer.
+func TestKeyLastUsedUnknown(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	hn.createKey(tok)
+	acc := hn.last()
+	keys := func() string {
+		body := hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()
+		i := strings.Index(body, `id="cles"`)
+		j := strings.Index(body[i:], "</table>")
+		if i < 0 || j < 0 {
+			t.Fatalf("tableau des clés absent :\n%s", body)
+		}
+		return body[i : i+j]
+	}
+	if p := keys(); !strings.Contains(p, ">inconnue</span>") || strings.Contains(p, ">jamais<") {
+		t.Fatalf("clé sans date chez Wasabi :\n%s", p)
+	}
+	acc.mu.Lock()
+	acc.usedErr = errors.New("AccessDenied")
+	acc.mu.Unlock()
+	if p := keys(); !strings.Contains(p, "inconnue (lecture impossible)") || !strings.Contains(p, "AccessDenied") {
+		t.Fatalf("lecture de la date impossible :\n%s", p)
+	}
+	acc.mu.Lock()
+	acc.usedErr = nil
+	acc.used["AKIDPOSTE0001"] = time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
+	acc.mu.Unlock()
+	if p := keys(); strings.Contains(p, "inconnue") {
+		t.Fatalf("date connue non affichée :\n%s", p)
+	}
+}
