@@ -154,6 +154,18 @@ var migrations = []string{
 		restore_notes  TEXT NOT NULL DEFAULT '',
 		updated_at     TEXT NOT NULL
 	);`,
+	// 9 : dernière fiche de restauration ou consigne remise par poste (EVO-07, lot 2) :
+	// empreinte de ce qu'elle décrivait, pour signaler celle à réimprimer quand la
+	// configuration, les réglages, les clés ou les destinataires changent.
+	`CREATE TABLE fiche_issued (
+		bucket       TEXT NOT NULL REFERENCES buckets(name),
+		kind         TEXT NOT NULL,
+		fingerprint  TEXT NOT NULL,
+		lang         TEXT NOT NULL,
+		how          TEXT NOT NULL,
+		at           TEXT NOT NULL,
+		PRIMARY KEY (bucket, kind)
+	);`,
 }
 
 func (s *Store) migrate() error {
@@ -772,4 +784,47 @@ func (s *Store) SavePosteNotes(ctx context.Context, bucket string, n PosteNotes)
 			updated_at = excluded.updated_at`,
 		bucket, n.ContactName, n.ContactPhone, n.KeyHolders, n.KeyLocations, n.RestoreNotes, ts(s.now()))
 	return err
+}
+
+// FicheIssued : dernière fiche (ou consigne) remise pour un poste : imprimée depuis la
+// page, ou téléchargée en PDF ou en Markdown.
+type FicheIssued struct {
+	Kind        string // fiche ou consigne
+	Fingerprint string // empreinte de ce qu'elle décrivait
+	Lang        string
+	How         string // impression, PDF, Markdown, recueil du client
+	At          time.Time
+}
+
+// MarkFicheIssued note la remise d'une fiche ou d'une consigne (remplace la précédente).
+func (s *Store) MarkFicheIssued(ctx context.Context, bucket string, f FicheIssued) error {
+	if _, err := s.Bucket(ctx, bucket); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO fiche_issued (bucket, kind, fingerprint, lang, how, at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(bucket, kind) DO UPDATE SET fingerprint = excluded.fingerprint, lang = excluded.lang,
+			how = excluded.how, at = excluded.at`,
+		bucket, f.Kind, f.Fingerprint, f.Lang, f.How, ts(s.now()))
+	return err
+}
+
+// FichesIssued : dernières remises du poste, par nature (fiche, consigne).
+func (s *Store) FichesIssued(ctx context.Context, bucket string) (map[string]FicheIssued, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, fingerprint, lang, how, at FROM fiche_issued WHERE bucket = ?`, bucket)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]FicheIssued{}
+	for rows.Next() {
+		var f FicheIssued
+		var at string
+		if err := rows.Scan(&f.Kind, &f.Fingerprint, &f.Lang, &f.How, &at); err != nil {
+			return nil, err
+		}
+		f.At = parseTS(at)
+		out[f.Kind] = f
+	}
+	return out, rows.Err()
 }

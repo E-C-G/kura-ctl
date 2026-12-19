@@ -11,8 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/E-C-G/kura-ctl/internal/jobs"
 
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/poste"
@@ -30,14 +34,33 @@ type ficheView struct {
 	Encrypted bool   // consigne de garde des clés à remettre
 	Witnesses []fiche.Key
 	Notes     store.PosteNotes
+	Sheet     issueState // dernière fiche remise
+	Custody   issueState // dernière consigne remise
+}
+
+// issueState : la dernière fiche (ou consigne) remise, et si elle décrit encore le poste.
+type issueState struct {
+	Issued *store.FicheIssued // nil : jamais imprimée ni téléchargée
+	Stale  bool               // ce qu'elle décrit a changé depuis : à réimprimer (ou à remettre)
+}
+
+func stateOf(issued map[string]store.FicheIssued, kind, current string) issueState {
+	f, ok := issued[kind]
+	if !ok {
+		return issueState{}
+	}
+	return issueState{Issued: &f, Stale: f.Fingerprint != current}
 }
 
 func (s *Server) ficheFor(ctx context.Context, b store.Bucket) ficheView {
 	v := ficheView{}
 	v.Notes, _ = s.Store.PosteNotes(ctx, b.Name)
+	issued, _ := s.Store.FichesIssued(ctx, b.Name)
 	in, err := s.ficheInput(ctx, b, fiche.FR)
 	if err != nil {
 		v.Blocked, v.NoConfig = err.Error(), errors.Is(err, fiche.ErrNoConfig)
+		// Une fiche déjà remise ne décrit plus un poste dont la fiche est refusée.
+		v.Sheet = stateOf(issued, "fiche", "")
 		return v
 	}
 	for _, k := range fiche.Keys(in.Checked.Config) {
@@ -46,7 +69,44 @@ func (s *Server) ficheFor(ctx context.Context, b store.Bucket) ficheView {
 			v.Witnesses = append(v.Witnesses, k)
 		}
 	}
+	v.Sheet = stateOf(issued, "fiche", fiche.Fingerprint(in))
+	if v.Encrypted {
+		v.Custody = stateOf(issued, "consigne", fiche.ConsigneFingerprint(in))
+	}
 	return v
+}
+
+// ficheAlerts : fiches à réimprimer et consignes à remettre, pour la vue d'ensemble.
+// Seuls les postes dont une fiche ou une consigne a déjà été remise sont examinés.
+func (s *Server) ficheAlerts(ctx context.Context, buckets []jobs.BucketSummary) []jobs.Alert {
+	var out []jobs.Alert
+	for _, bs := range buckets {
+		issued, err := s.Store.FichesIssued(ctx, bs.Name)
+		if err != nil || len(issued) == 0 {
+			continue
+		}
+		v := s.ficheFor(ctx, bs.Bucket)
+		link := "/buckets/" + bs.Name + "#fiche"
+		if v.Sheet.Stale {
+			msg := fmt.Sprintf("fiche de restauration à réimprimer : ce qu'elle décrit a changé depuis celle remise le %s", v.Sheet.Issued.At.Local().Format("02/01/2006"))
+			if v.Blocked != "" {
+				msg = "fiche de restauration à réimprimer, refusée pour l'instant : " + v.Blocked
+			}
+			out = append(out, jobs.Alert{Severity: wasabi.Medium, Bucket: bs.Name, Message: msg, Link: link, LinkText: "Ouvrir la fiche"})
+		}
+		if v.Custody.Stale {
+			out = append(out, jobs.Alert{Severity: wasabi.Medium, Bucket: bs.Name, Link: link, LinkText: "Ouvrir la consigne",
+				Message: fmt.Sprintf("consigne de garde des clés à remettre au client : destinataires age ou gpg, détenteurs ou lieux changés depuis celle remise le %s", v.Custody.Issued.At.Local().Format("02/01/2006"))})
+		}
+	}
+	return out
+}
+
+// markIssued note la remise d'une fiche ou d'une consigne, avec l'empreinte du document.
+func (s *Server) markIssued(ctx context.Context, b store.Bucket, kind string, d fiche.Doc, how string) {
+	if err := s.Store.MarkFicheIssued(ctx, b.Name, store.FicheIssued{Kind: kind, Fingerprint: d.Fingerprint, Lang: string(d.Lang), How: how}); err != nil {
+		s.Log.Warn("remise de la fiche non notée", "bucket", b.Name, "err", err)
+	}
 }
 
 // ficheInput : ce que la console sait du poste. Refus si la configuration du poste est
@@ -158,8 +218,18 @@ func (s *Server) fichePageHandler(kind string) http.HandlerFunc {
 	}
 }
 
-// ficheMarkdown : téléchargement en Markdown (fiche ou consigne), noté au journal.
-func (s *Server) ficheMarkdown(kind string) http.HandlerFunc {
+// ficheFile : nom du fichier téléchargé (fiche ou consigne), selon la langue.
+func ficheFile(kind string, lang fiche.Lang, name, day, ext string) string {
+	prefix := map[string]string{"fiche": "fiche-restauration", "consigne": "consigne-cles"}[kind]
+	if lang == fiche.EN {
+		prefix = map[string]string{"fiche": "restore-sheet", "consigne": "key-custody"}[kind]
+	}
+	return fmt.Sprintf("%s-%s-%s.%s", prefix, name, day, ext)
+}
+
+// ficheDownload : téléchargement en Markdown ou en PDF (fiche ou consigne), noté au
+// journal et comme dernière remise du poste.
+func (s *Server) ficheDownload(kind, format string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		b, err := s.Store.Bucket(ctx, r.PathValue("name"))
@@ -173,17 +243,158 @@ func (s *Server) ficheMarkdown(kind string) http.HandlerFunc {
 			http.Error(w, "Rien n'a été téléchargé : "+err.Error(), http.StatusConflict)
 			return
 		}
-		prefix := map[string]string{"fiche": "fiche-restauration", "consigne": "consigne-cles"}[kind]
-		if lang == fiche.EN {
-			prefix = map[string]string{"fiche": "restore-sheet", "consigne": "key-custody"}[kind]
+		day := s.now().Format("20060102")
+		switch format {
+		case "pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Disposition", `attachment; filename="`+ficheFile(kind, lang, b.Name, day, "pdf")+`"`)
+			_, _ = w.Write(d.PDF(s.now()))
+		default:
+			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="`+ficheFile(kind, lang, b.Name, day, "md")+`"`)
+			_, _ = w.Write([]byte(d.Markdown()))
 		}
-		file := fmt.Sprintf("%s-%s-%s.md", prefix, b.Name, s.now().Format("20060102"))
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
-		_, _ = w.Write([]byte(d.Markdown()))
-		_ = s.Store.Audit(ctx, kindLabel(kind)+" téléchargée (Markdown)", b.Name, store.ResultOK,
+		how := map[string]string{"pdf": "PDF", "md": "Markdown"}[format]
+		s.markIssued(ctx, b, kind, d, how)
+		_ = s.Store.Audit(ctx, kindLabel(kind)+" téléchargée ("+how+")", b.Name, store.ResultOK,
 			fmt.Sprintf("%s, empreinte %s", lang.Label(), d.Fingerprint))
 	}
+}
+
+// fichePrinted : le bouton « Imprimer » de la page note l'impression avant d'ouvrir la
+// boîte d'impression du navigateur. Refus si ce que décrit la page a changé depuis son
+// affichage : la page est à recharger.
+func (s *Server) fichePrinted(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		b, err := s.Store.Bucket(ctx, r.PathValue("name"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		lang := fiche.ParseLang(r.PostFormValue("langue"))
+		d, _, err := s.ficheDoc(ctx, b, kind, lang)
+		if err != nil {
+			http.Error(w, "Impression non notée : "+err.Error(), http.StatusConflict)
+			return
+		}
+		if r.PostFormValue("empreinte") != d.Fingerprint {
+			http.Error(w, "Impression non notée : ce que décrit la page a changé depuis son affichage. Recharger la page, puis imprimer.", http.StatusConflict)
+			return
+		}
+		s.markIssued(ctx, b, kind, d, "impression")
+		_ = s.Store.Audit(ctx, kindLabel(kind)+" imprimée", b.Name, store.ResultOK,
+			fmt.Sprintf("%s, empreinte %s", lang.Label(), d.Fingerprint))
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// fileUnsafe : caractères retirés d'un nom de fichier (code client).
+var fileUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// clientFiches : recueil « Toutes les fiches » d'un client, un seul PDF, une fiche par
+// poste suivi ; un poste dont la fiche est refusée est nommé en page de garde. Chaque
+// fiche incluse est notée comme remise.
+func (s *Server) clientFiches(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	code := r.PathValue("code")
+	lang := fiche.ParseLang(r.URL.Query().Get("langue"))
+	buckets, err := s.Store.Buckets(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	client := code
+	if cs, err := s.Store.Clients(ctx); err == nil {
+		for _, c := range cs {
+			if c.Code == code && c.Name != "" && c.Name != code {
+				client = c.Name + " (" + code + ")"
+			}
+		}
+	}
+	var entries []fiche.Entry
+	var docs []fiche.Doc
+	var included []store.Bucket
+	for _, b := range buckets {
+		if b.ClientCode != code {
+			continue
+		}
+		e := fiche.Entry{Bucket: b.Name, Poste: b.Poste}
+		d, _, err := s.ficheDoc(ctx, b, "fiche", lang)
+		switch {
+		case errors.Is(err, fiche.ErrNoConfig):
+			e.Refused = map[fiche.Lang]string{fiche.FR: "configuration du poste absente de la console : l'importer d'abord",
+				fiche.EN: "no machine configuration in the console: import it first"}[lang]
+		case err != nil:
+			e.Refused = map[fiche.Lang]string{fiche.FR: "configuration du poste à corriger dans la console",
+				fiche.EN: "machine configuration to fix in the console"}[lang]
+		default:
+			e.Fingerprint = d.Fingerprint
+			docs = append(docs, d)
+			included = append(included, b)
+		}
+		entries = append(entries, e)
+	}
+	if len(entries) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if len(docs) == 0 {
+		http.Error(w, "Rien n'a été téléchargé : aucun poste de ce client n'a de configuration valable dans la console. Importer d'abord la configuration des postes.", http.StatusConflict)
+		return
+	}
+	now := s.now()
+	cover := fiche.Cover(lang, client, entries, now)
+	prefix := map[fiche.Lang]string{fiche.FR: "fiches-restauration", fiche.EN: "restore-sheets"}[lang]
+	file := fmt.Sprintf("%s-%s-%s.pdf", prefix, fileUnsafe.ReplaceAllString(code, "_"), now.Format("20060102"))
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
+	_, _ = w.Write(fiche.PDFBook(cover.Title, now, append([]fiche.Doc{cover}, docs...)...))
+	var names []string
+	for i, b := range included {
+		s.markIssued(ctx, b, "fiche", docs[i], "recueil PDF du client")
+		_ = s.Store.Audit(ctx, "fiche de restauration téléchargée (recueil PDF du client)", b.Name, store.ResultOK,
+			fmt.Sprintf("%s, empreinte %s", lang.Label(), docs[i].Fingerprint))
+		names = append(names, b.Name)
+	}
+	_ = s.Store.Audit(ctx, "recueil des fiches de restauration téléchargé", "client "+code, store.ResultOK,
+		fmt.Sprintf("%s, %d fiche(s) : %s ; %d refusée(s)", lang.Label(), len(docs), strings.Join(names, ", "), len(entries)-len(docs)))
+}
+
+// clientSheets : par client, les postes et l'état de leurs fiches (vue d'ensemble).
+type clientSheets struct {
+	Code    string
+	Postes  int
+	Stale   int // à réimprimer
+	Never   int // jamais remises
+	Blocked int // refusées (configuration absente ou à corriger)
+}
+
+func (s *Server) clientSheetsFor(ctx context.Context, buckets []jobs.BucketSummary) []clientSheets {
+	by := map[string]*clientSheets{}
+	for _, bs := range buckets {
+		c := by[bs.ClientCode]
+		if c == nil {
+			c = &clientSheets{Code: bs.ClientCode}
+			by[bs.ClientCode] = c
+		}
+		c.Postes++
+		v := s.ficheFor(ctx, bs.Bucket)
+		switch {
+		case v.Blocked != "":
+			c.Blocked++
+		case v.Sheet.Issued == nil:
+			c.Never++
+		case v.Sheet.Stale:
+			c.Stale++
+		}
+	}
+	out := make([]clientSheets, 0, len(by))
+	for _, c := range by {
+		out = append(out, *c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out
 }
 
 // ficheWitness : fichier témoin de la clé age numéro n, chiffré pour elle seule.
@@ -213,7 +424,7 @@ func (s *Server) ficheWitness(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	_, _ = w.Write(data)
 	_ = s.Store.Audit(ctx, "fichier témoin de la consigne téléchargé", b.Name, store.ResultOK,
-		fmt.Sprintf("%s, clé age n° %d, empreinte %s", name, n, fiche.Fingerprint(in)))
+		fmt.Sprintf("%s, clé age n° %d, empreinte %s", name, n, fiche.ConsigneFingerprint(in)))
 }
 
 // noteFields : champs complémentaires du poste, dans l'ordre du formulaire.

@@ -2,6 +2,8 @@ package fiche
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -108,6 +110,24 @@ func Witness(cfg *config.Config, n int) (name string, data []byte, err error) {
 	return "", nil, fmt.Errorf("clé age n° %d absente de la configuration", n)
 }
 
+// ConsigneFingerprint : empreinte de ce que la consigne décrit (poste, destinataires age
+// et gpg de la configuration, détenteurs et lieux des copies). Un changement de
+// destinataire la fait passer « à remettre » ; un job ajouté ou un réglage du bucket,
+// non.
+func ConsigneFingerprint(in Input) string {
+	h := sha256.New()
+	w := func(parts ...any) { fmt.Fprintln(h, parts...) }
+	b := in.Bucket
+	w("consigne", b.Name, b.Poste, b.ClientCode, in.ClientName)
+	if in.Checked.Config != nil {
+		for _, k := range Keys(in.Checked.Config) {
+			w("key", k.Type, k.Value, strings.Join(k.Preps, ","))
+		}
+	}
+	w("holders", in.Notes.KeyHolders, in.Notes.KeyLocations)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // Consigne : la consigne de garde des clés privées du poste.
 func Consigne(in Input) (Doc, error) {
 	if in.Config.YAML == "" || in.Checked.Config == nil {
@@ -130,7 +150,7 @@ func Consigne(in Input) (Doc, error) {
 	if in.ClientName != "" && in.ClientName != b.ClientCode {
 		client = in.ClientName + " (" + b.ClientCode + ")"
 	}
-	d := Doc{Lang: l, Fingerprint: Fingerprint(in)}
+	d := Doc{Lang: l, Fingerprint: ConsigneFingerprint(in)}
 	d.Title = l.pick("Consigne de garde des clés privées · ", "Private key custody instructions · ") + name
 	d.Subtitle = l.pick(
 		"Les sauvegardes chiffrées de ce poste ne s'ouvrent qu'avec la clé privée du client. Ni le poste, ni la console, ni l'éditeur n'en détiennent : perdre toutes les copies rend ces sauvegardes illisibles, sans recours.",

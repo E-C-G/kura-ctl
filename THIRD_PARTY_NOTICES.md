@@ -49,3 +49,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Les modules Go (AWS SDK for Go v2 : Apache 2.0 ; modernc.org/sqlite : BSD-3-Clause ;
 zalando/go-keyring : MIT, et leurs dépendances) gardent leurs licences respectives,
 consultables dans le cache de modules (`go mod download -json`) ou sur pkg.go.dev.
+
+## Métriques des polices standard Adobe (AFM « Core 14 »)
+
+`internal/pdf/widths.go` — largeurs des caractères de Helvetica et Helvetica-Bold, extraites
+des fichiers AFM d'Adobe (aucune police n'est embarquée : le PDF nomme les polices standard
+que tout lecteur PDF fournit).
+
+Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved.
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, and
+distributed for any purpose and without charge, with or without modification, provided
+that all copyright notices are retained; that the AFM files are not distributed without
+this file; that all modifications to this file or any of the AFM files are prominently
+noted in the modified file(s); and that this paragraph is not modified. Adobe Systems has
+no responsibility or obligation to support the use of the AFM files.
+
+Modification : seules les largeurs des caractères (WX) sont reprises, rangées dans l'ordre
+du codage WinAnsi.

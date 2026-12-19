@@ -1,0 +1,342 @@
+package fiche
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/E-C-G/kura-ctl/internal/pdf"
+)
+
+// Mise en page A4, en points.
+const (
+	marginX    = 50.0
+	marginTop  = 50.0
+	marginBot  = 60.0
+	bodySize   = 9.5
+	bodyLead   = 12.5
+	codeSize   = 8.5
+	codeLead   = 10.5
+	tableSize  = 8.5
+	tableLead  = 10.5
+	cellPad    = 3.0
+	contentW   = pdf.PageWidth - 2*marginX
+	pageBottom = pdf.PageHeight - marginBot
+)
+
+// PDF : le document en PDF A4, même contenu que la page HTML et le Markdown. Les
+// polices sont les polices standard des lecteurs PDF : rien n'est embarqué.
+func (d Doc) PDF(created time.Time) []byte {
+	return PDFBook(d.Title, created, d)
+}
+
+// PDFBook : plusieurs documents dans un seul PDF (recueil des fiches d'un client),
+// chacun commençant sur une nouvelle page et numéroté pour lui-même.
+func PDFBook(title string, created time.Time, docs ...Doc) []byte {
+	w := &pdf.Writer{Title: title, Created: created}
+	for _, d := range docs {
+		first := w.Pages()
+		r := &render{w: w, lang: d.Lang}
+		r.newPage()
+		r.doc(d)
+		n := w.Pages() - first
+		for i := 0; i < n; i++ {
+			w.SetPage(first + i)
+			left := d.Title
+			if d.Fingerprint != "" {
+				left += " · " + d.Lang.pick("empreinte ", "fingerprint ") + FingerprintShort(d.Fingerprint)
+			}
+			w.Text(pdf.Regular, 7.5, marginX, pdf.PageHeight-35, truncate(pdf.Regular, 7.5, contentW-60, left))
+			pg := fmt.Sprintf(d.Lang.pick("page %d / %d", "page %d of %d"), i+1, n)
+			w.Text(pdf.Regular, 7.5, pdf.PageWidth-marginX-pdf.Width(pdf.Regular, 7.5, pg), pdf.PageHeight-35, pg)
+		}
+		w.SetPage(w.Pages() - 1)
+	}
+	return w.Bytes()
+}
+
+// render : position d'écriture dans le document en cours.
+type render struct {
+	w    *pdf.Writer
+	lang Lang
+	y    float64
+}
+
+func (r *render) newPage() {
+	r.w.AddPage()
+	r.y = marginTop
+}
+
+// need : saute à la page suivante s'il reste moins de h points.
+func (r *render) need(h float64) {
+	if r.y+h > pageBottom {
+		r.newPage()
+	}
+}
+
+// lines écrit un texte coupé à la largeur, avec un retrait et un préfixe (puce, numéro)
+// sur la première ligne.
+func (r *render) lines(f pdf.Font, size, lead, indent float64, prefix, text string) {
+	width := contentW - indent
+	for i, l := range pdf.Wrap(f, size, width, text) {
+		r.need(lead)
+		r.y += lead
+		if i == 0 && prefix != "" {
+			r.w.Text(pdf.Regular, size, marginX+indent-pdf.Width(pdf.Regular, size, prefix)-3, r.y, prefix)
+		}
+		r.w.Text(f, size, marginX+indent, r.y, l)
+	}
+}
+
+func (r *render) gap(h float64) { r.y += h }
+
+func (r *render) doc(d Doc) {
+	r.lines(pdf.Bold, 16, 20, 0, "", d.Title)
+	r.gap(2)
+	if d.Subtitle != "" {
+		r.lines(pdf.Regular, bodySize, bodyLead, 0, "", d.Subtitle)
+	}
+	for _, b := range d.Banners {
+		r.gap(4)
+		r.warn(d.Lang.pick("Attention : ", "Warning: ") + b)
+	}
+	if len(d.Meta) > 0 {
+		r.gap(6)
+		rows := make([][]string, len(d.Meta))
+		for i, m := range d.Meta {
+			rows[i] = []string{m.Label, m.Value}
+		}
+		r.table(nil, rows, true)
+	}
+	for _, s := range d.Sections {
+		r.gap(10)
+		r.need(16 + 3*bodyLead) // pas de titre seul en bas de page
+		r.y += 14
+		r.w.Text(pdf.Bold, 12, marginX, r.y, s.Title)
+		r.y += 4
+		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.6)
+		r.gap(2)
+		for _, bl := range s.Blocks {
+			r.block(bl)
+		}
+	}
+	if d.Footer != "" {
+		r.gap(12)
+		r.lines(pdf.Regular, 7.5, 9.5, 0, "", d.Footer)
+	}
+}
+
+func (r *render) block(bl Block) {
+	switch bl.Kind {
+	case Para:
+		r.gap(3)
+		r.lines(pdf.Regular, bodySize, bodyLead, 0, "", bl.Text)
+	case Warn:
+		r.gap(4)
+		r.warn(r.lang.pick("Attention : ", "Warning: ") + bl.Text)
+	case List:
+		r.gap(3)
+		for _, it := range bl.Items {
+			r.lines(pdf.Regular, bodySize, bodyLead, 12, "•", it)
+		}
+	case Steps:
+		r.gap(3)
+		for i, it := range bl.Items {
+			r.lines(pdf.Regular, bodySize, bodyLead, 16, fmt.Sprintf("%d.", i+1), it)
+		}
+	case Table:
+		r.gap(4)
+		var head []string
+		if bl.HasHead() {
+			head = bl.Head
+		}
+		r.table(head, bl.Rows, false)
+	case Code:
+		r.gap(4)
+		if bl.Text != "" {
+			r.need(2*bodyLead + 2*codeLead + 2*cellPad) // titre et début des commandes ensemble
+			r.lines(pdf.Bold, bodySize, bodyLead, 0, "", bl.Text)
+			r.gap(2)
+		}
+		r.code(bl.Lines)
+	}
+}
+
+// warn : avertissement en gras sur fond gris, coupé à la largeur.
+func (r *render) warn(text string) {
+	ls := pdf.Wrap(pdf.Bold, bodySize, contentW-2*cellPad-4, text)
+	for i, l := range ls {
+		h := bodyLead
+		if i == 0 || i == len(ls)-1 {
+			h += cellPad
+		}
+		if r.y+h > pageBottom {
+			r.newPage()
+		}
+		r.w.Rect(marginX, r.y, contentW, h, 0.88)
+		r.w.Rect(marginX, r.y, 2, h, 0.2)
+		top := r.y
+		if i == 0 {
+			top += cellPad
+		}
+		r.w.Text(pdf.Bold, bodySize, marginX+cellPad+4, top+bodyLead-3, l)
+		r.y += h
+	}
+}
+
+// code : commandes en Courier sur fond gris clair ; une commande trop longue continue
+// à la ligne suivante, en retrait, sans rien perdre.
+func (r *render) code(src []string) {
+	var ls []string
+	for _, l := range src {
+		ls = append(ls, pdf.WrapMono(codeSize, contentW-2*cellPad-2, l)...)
+	}
+	if total := float64(len(ls))*codeLead + 2*cellPad; total < (pageBottom-marginTop)/3 {
+		r.need(total) // un bloc court reste sur une seule page
+	}
+	for i, l := range ls {
+		h := codeLead
+		if i == 0 || i == len(ls)-1 {
+			h += cellPad
+		}
+		if r.y+h > pageBottom {
+			r.newPage()
+		}
+		r.w.Rect(marginX, r.y, contentW, h, 0.94)
+		top := r.y
+		if i == 0 {
+			top += cellPad
+		}
+		r.w.Text(pdf.Mono, codeSize, marginX+cellPad+1, top+codeLead-2.5, l)
+		r.y += h
+	}
+}
+
+// table : tableau sur toute la largeur ; une ligne n'est jamais coupée entre deux
+// pages et l'en-tête est répété sur la page suivante. firstBold met la première colonne
+// en gras (en-tête du document).
+func (r *render) table(head []string, rows [][]string, firstBold bool) {
+	cols := len(head)
+	for _, row := range rows {
+		cols = max(cols, len(row))
+	}
+	if cols == 0 {
+		return
+	}
+	widths := colWidths(head, rows, cols, firstBold)
+	font := func(c int, header bool) pdf.Font {
+		if header || (firstBold && c == 0) {
+			return pdf.Bold
+		}
+		return pdf.Regular
+	}
+	wrapRow := func(row []string, header bool) ([][]string, float64) {
+		cells := make([][]string, cols)
+		n := 1
+		for c := 0; c < cols; c++ {
+			v := ""
+			if c < len(row) {
+				v = row[c]
+			}
+			cells[c] = pdf.Wrap(font(c, header), tableSize, widths[c]-2*cellPad, v)
+			n = max(n, len(cells[c]))
+		}
+		return cells, float64(n)*tableLead + 2*cellPad
+	}
+	drawRow := func(cells [][]string, h float64, header bool) {
+		if header {
+			r.w.Rect(marginX, r.y, contentW, h, 0.9)
+		}
+		x := marginX
+		for c := 0; c < cols; c++ {
+			for i, l := range cells[c] {
+				r.w.Text(font(c, header), tableSize, x+cellPad, r.y+cellPad+float64(i+1)*tableLead-2.5, l)
+			}
+			x += widths[c]
+		}
+		r.y += h
+		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.75)
+	}
+	var headCells [][]string
+	var headH float64
+	if head != nil {
+		headCells, headH = wrapRow(head, true)
+		r.need(headH + tableLead + 2*cellPad)
+		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.75)
+		drawRow(headCells, headH, true)
+	} else {
+		r.need(tableLead + 2*cellPad)
+		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.75)
+	}
+	for _, row := range rows {
+		cells, h := wrapRow(row, false)
+		if r.y+h > pageBottom {
+			r.newPage()
+			r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.75)
+			if head != nil {
+				drawRow(headCells, headH, true)
+			}
+		}
+		drawRow(cells, h, false)
+	}
+}
+
+// colWidths : chaque colonne reçoit d'abord la largeur de son mot le plus long (pour ne
+// pas couper un chemin ou un préfixe au milieu), puis le reste est partagé au prorata
+// du texte qui dépasse. Si les mots les plus longs ne tiennent pas, tout est réduit.
+func colWidths(head []string, rows [][]string, cols int, firstBold bool) []float64 {
+	natural := make([]float64, cols)
+	least := make([]float64, cols)
+	measure := func(row []string, header bool) {
+		for c, v := range row {
+			if c >= cols {
+				continue
+			}
+			f := pdf.Regular
+			if header || (firstBold && c == 0) {
+				f = pdf.Bold
+			}
+			natural[c] = max(natural[c], pdf.Width(f, tableSize, v)+2*cellPad+0.5)
+			for _, word := range strings.Fields(v) {
+				least[c] = max(least[c], min(pdf.Width(f, tableSize, word)+2*cellPad, contentW/2))
+			}
+		}
+	}
+	measure(head, true)
+	for _, row := range rows {
+		measure(row, false)
+	}
+	var sumNat, sumLeast float64
+	for c := range natural {
+		sumNat += natural[c]
+		sumLeast += least[c]
+	}
+	widths := make([]float64, cols)
+	switch {
+	case sumNat <= contentW:
+		copy(widths, natural)
+		widths[cols-1] += contentW - sumNat
+	case sumLeast >= contentW:
+		for c := range widths {
+			widths[c] = least[c] * contentW / sumLeast
+		}
+	default:
+		rest := contentW - sumLeast
+		for c := range widths {
+			widths[c] = least[c] + rest*(natural[c]-least[c])/(sumNat-sumLeast)
+		}
+	}
+	return widths
+}
+
+// truncate : texte raccourci à la largeur, terminé par « … ».
+func truncate(f pdf.Font, size, width float64, s string) string {
+	if pdf.Width(f, size, s) <= width {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && pdf.Width(f, size, string(r)+"…") > width {
+		r = r[:len(r)-1]
+	}
+	return string(r) + "…"
+}

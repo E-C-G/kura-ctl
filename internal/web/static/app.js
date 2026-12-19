@@ -55,8 +55,31 @@
   document.addEventListener("htmx:load", function (e) { scan(e.target); });
 })();
 
-// Fiche de restauration : bouton « Imprimer » (aucun script en ligne).
+// Fiche de restauration : bouton « Imprimer » (aucun script en ligne). La console note
+// d'abord l'impression (empreinte de la page) ; si ce que décrit la page a changé depuis
+// son affichage, elle refuse et la page dit de la recharger.
 document.addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("button.print");
-  if (b) { e.preventDefault(); window.print(); }
+  if (!b) return;
+  e.preventDefault();
+  var form = b.closest("form.print-mark");
+  var status = document.querySelector(".print-status");
+  if (!form) { window.print(); return; }
+  b.disabled = true;
+  fetch(form.action, { method: "POST", credentials: "same-origin", body: new URLSearchParams(new FormData(form)),
+    headers: { "X-CSRF-Token": form.elements.csrf.value } })
+    .then(function (r) {
+      if (r.ok) {
+        if (status) status.hidden = true;
+        window.print();
+        return;
+      }
+      return r.text().then(function (t) {
+        if (status) { status.textContent = t.trim() || "Impression non notée : recharger la page."; status.hidden = false; }
+      });
+    })
+    .catch(function () {
+      if (status) { status.textContent = "Impression non notée : console injoignable. Recharger la page."; status.hidden = false; }
+    })
+    .then(function () { b.disabled = false; });
 });
