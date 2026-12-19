@@ -595,7 +595,7 @@ func (s *Server) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 // « //exemple.com ». Les caractères de contrôle, que les navigateurs retirent, sont
 // refusés aussi.
 func localPath(back string) string {
-	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") ||
+	if !strings.HasPrefix(back, "/") || len(back) > 1 && (back[1] == '/' || back[1] == '\\') ||
 		strings.ContainsFunc(back, func(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }) {
 		return "/"
 	}
