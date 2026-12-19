@@ -36,7 +36,7 @@ func PDFBook(title string, created time.Time, docs ...Doc) []byte {
 	w := &pdf.Writer{Title: title, Created: created}
 	for _, d := range docs {
 		first := w.Pages()
-		r := &render{w: w, lang: d.Lang}
+		r := &render{w: w, lang: d.Lang, d: &d}
 		r.newPage()
 		r.doc(d)
 		n := w.Pages() - first
@@ -60,11 +60,49 @@ type render struct {
 	w    *pdf.Writer
 	lang Lang
 	y    float64
+	d    *Doc // en-tête et mention de chaque page
 }
 
 func (r *render) newPage() {
 	r.w.AddPage()
 	r.y = marginTop
+	if r.d == nil {
+		return
+	}
+	if r.d.PageNote != "" {
+		r.y += 8
+		r.w.Text(pdf.Bold, 8.5, marginX, r.y, truncate(pdf.Bold, 8.5, contentW, r.d.PageNote))
+		r.y += 6
+	}
+	if lh := r.d.Letterhead; !lh.Empty() {
+		top := r.y
+		textX := marginX
+		bottom := top
+		if lh.Logo != nil {
+			// Logo de 40 points de haut au plus, 140 de large au plus, proportions gardées.
+			h := 40.0
+			w := h * float64(lh.Logo.Width) / float64(lh.Logo.Height)
+			if w > 140 {
+				w, h = 140, 140*float64(lh.Logo.Height)/float64(lh.Logo.Width)
+			}
+			r.w.Image(lh.Logo, marginX, top, w, h)
+			textX = marginX + w + 12
+			bottom = top + h
+		}
+		ty := top
+		for i, l := range lh.Lines {
+			f, size := pdf.Regular, 7.5
+			if i == 0 {
+				f, size = pdf.Bold, 9
+			}
+			ty += size + 2
+			r.w.Text(f, size, textX, ty, truncate(f, size, marginX+contentW-textX, l))
+		}
+		bottom = max(bottom, ty+2)
+		r.y = bottom + 6
+		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.75)
+		r.y += 6
+	}
 }
 
 // need : saute à la page suivante s'il reste moins de h points.
@@ -159,7 +197,45 @@ func (r *render) block(bl Block) {
 			r.gap(2)
 		}
 		r.code(bl.Lines)
+	case Graph:
+		if bl.Chart != nil {
+			r.gap(4)
+			r.chart(*bl.Chart)
+		}
 	}
+}
+
+// chart : courbe dans un cadre de 60 points de haut, légende au-dessus, premier et
+// dernier jour dessous ; le tout reste sur une page.
+func (r *render) chart(c Chart) {
+	const h, labels = 60.0, 9.0
+	r.need(bodyLead + h + labels + 8)
+	if c.Title != "" {
+		r.y += bodyLead
+		r.w.Text(pdf.Bold, tableSize, marginX, r.y, c.Title)
+	}
+	r.y += 4
+	maxW := pdf.Width(pdf.Regular, 7, c.Max) + 6
+	x0, w := marginX+maxW, contentW-maxW
+	r.w.Text(pdf.Regular, 7, marginX, r.y+7, c.Max)
+	r.w.Text(pdf.Regular, 7, marginX+maxW-10, r.y+h, "0")
+	r.w.Line(x0, r.y, x0, r.y+h, 0.75)
+	r.w.Line(x0, r.y+h, x0+w, r.y+h, 0.75)
+	top := r.y
+	for _, seg := range c.Segments(w, h) {
+		pts := make([][2]float64, len(seg))
+		for i, p := range seg {
+			pts[i] = [2]float64{x0 + p[0], top + p[1]}
+		}
+		if len(pts) == 1 {
+			pts = append(pts, [2]float64{pts[0][0] + 1.5, pts[0][1]})
+		}
+		r.w.Polyline(pts, 0.2, 1.2)
+	}
+	r.y += h + labels
+	r.w.Text(pdf.Regular, 7, x0, r.y, c.From)
+	r.w.Text(pdf.Regular, 7, x0+w-pdf.Width(pdf.Regular, 7, c.To), r.y, c.To)
+	r.y += 2
 }
 
 // warn : avertissement en gras sur fond gris, coupé à la largeur.

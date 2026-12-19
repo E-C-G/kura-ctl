@@ -17,6 +17,7 @@
   <nav>
     <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>Vue d'ensemble</a>
     <a href="/buckets" {{if eq .Nav "buckets"}}class="on"{{end}}>Buckets</a>
+    <a href="/rapports" {{if eq .Nav "reports"}}class="on"{{end}}>Rapports</a>
     <a href="/audit" {{if eq .Nav "audit"}}class="on"{{end}}>Journal</a>
     <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Réglages</a>
   </nav>
@@ -31,3 +32,24 @@
 <footer>kura-ctl {{.Version}} · écoute sur 127.0.0.1 uniquement · aucune écriture chez Wasabi sans aperçu ni confirmation</footer>
 </body>
 </html>{{end}}
+{{define "sheet"}}<article class="sheet" lang="{{.Lang}}">
+  {{with .PageNote}}<p class="sheet-note">{{.}}</p>{{end}}
+  {{if not .Letterhead.Empty}}{{with .Letterhead}}<header class="sheet-head">{{with .LogoURI}}<img src="{{.}}" alt="" class="sheet-logo">{{end}}<div>{{range $i, $l := .Lines}}{{if $i}}<br>{{end}}{{if eq $i 0}}<strong>{{$l}}</strong>{{else}}{{$l}}{{end}}{{end}}</div></header>{{end}}{{end}}
+  <h1>{{.Title}}</h1>
+  <p class="sheet-sub">{{.Subtitle}}</p>
+  {{range .Banners}}<p class="flash error sheet-banner">{{.}}</p>{{end}}
+  <table class="kv sheet-meta">{{range .Meta}}<tr><th>{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}</table>
+  {{range .Sections}}<section class="sheet-section" id="{{.ID}}">
+  <h2>{{.Title}}</h2>
+  {{range .Blocks}}{{if eq .Kind "p"}}<p>{{.Text}}</p>
+  {{else if eq .Kind "warn"}}<p class="flash sheet-warn">{{.Text}}</p>
+  {{else if eq .Kind "list"}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>
+  {{else if eq .Kind "steps"}}<ol>{{range .Items}}<li>{{.}}</li>{{end}}</ol>
+  {{else if eq .Kind "table"}}<table>{{if .HasHead}}<thead><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr></thead>{{end}}<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>
+  {{else if eq .Kind "code"}}{{with .Text}}<p class="sheet-code-title">{{.}}</p>{{end}}<pre class="doc sheet-cmd">{{range $i, $l := .Lines}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>
+  {{else if eq .Kind "chart"}}{{with .Chart}}<figure class="sheet-chart">{{with .Title}}<figcaption>{{.}}</figcaption>{{end}}<svg viewBox="-2 -2 604 84" preserveAspectRatio="none" role="img" aria-label="{{.Title}}"><line x1="0" y1="80" x2="600" y2="80" class="axis"/>{{range .SVG}}<polyline points="{{.}}"/>{{end}}</svg><div class="sheet-chart-legend"><span>{{.From}}</span><span>max. {{.Max}}</span><span>{{.To}}</span></div></figure>{{end}}
+  {{end}}{{end}}
+  </section>{{end}}
+  <p class="hint sheet-footer">{{.Footer}}</p>
+</article>{{end}}

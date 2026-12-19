@@ -1,0 +1,40 @@
+{{define "content"}}{{$d := .Data}}
+<p><a href="/rapports">← Rapports</a></p>
+<h1>{{$d.Client.Code}}{{if and $d.Client.Name (ne $d.Client.Name $d.Client.Code)}} <span class="muted">· {{$d.Client.Name}}</span>{{end}}</h1>
+<section>
+<h2>Buckets</h2>
+<table>
+  <thead><tr><th>Bucket</th><th>Poste</th><th>Suivi</th></tr></thead>
+  <tbody>{{range $d.Buckets}}<tr><td>{{if .RemovedAt.IsZero}}<a href="/buckets/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td>{{.Poste}}</td><td>{{if .RemovedAt.IsZero}}depuis le {{date .ImportedAt}}{{else}}<span class="muted">retiré le {{date .RemovedAt}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table>
+</section>
+<section class="narrow" id="prix">
+<h2>Prix de vente</h2>
+<p class="hint">En euros HT, par mois. Montant du mois = forfait × postes facturés + prix par To × volume moyen du mois, puis le minimum s'il est plus élevé. Un poste est facturé s'il a au moins un bucket suivi pendant le mois. L'un des deux prix peut rester vide ; sans aucun prix, le rapport est produit sans la section montant.</p>
+<form method="post" action="/clients/{{$d.Client.Code}}/prix" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Forfait par poste et par mois (€ HT)<input name="per_poste" inputmode="decimal" value="{{pricetext $d.Price.PerPoste}}" placeholder="non réglé"></label>
+  <label>Stockage, par To et par mois (€ HT)<input name="per_tb" inputmode="decimal" value="{{pricetext $d.Price.PerTB}}" placeholder="non réglé"></label>
+  <label>Minimum facturé par mois (€ HT, facultatif)<input name="minimum" inputmode="decimal" value="{{pricetext $d.Price.Minimum}}" placeholder="aucun"></label>
+  <button>Aperçu du changement</button>
+</form>
+</section>
+<section id="rapports">
+<h2>Rapports</h2>
+<form method="post" action="/rapports/pdf" hx-boost="false" class="inline-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="client" value="{{$d.Client.Code}}"><input type="hidden" name="retour" value="client">
+  <label>Mois<input type="month" name="mois" value="{{$d.Month}}" required></label>
+  <label>Langue<select name="langue"><option value="fr">français</option><option value="en">anglais</option></select></label>
+  <label>Version<select name="version"><option value="client">client</option><option value="interne">interne</option></select></label>
+  <button>Produire le PDF</button>
+  <a class="button ghost" href="/rapports?client={{$d.Client.Code}}&amp;mois={{$d.Month}}">Aperçu</a>
+</form>
+{{if $d.Issued}}
+<table>
+  <thead><tr><th>Mois</th><th>Version</th><th>Langue</th><th>Produit le</th><th>Par</th><th>Comment</th><th>Empreinte SHA-256 du PDF</th></tr></thead>
+  <tbody>{{range $d.Issued}}<tr><td>{{.Month}}</td><td>{{.Variant}}{{if gt .Version 1}} · v{{.Version}}{{end}}</td><td>{{.Lang}}</td><td>{{datetime .At}}</td><td>{{.Who}}</td><td>{{.How}}</td><td><code class="hash">{{.SHA256}}</code></td></tr>{{end}}</tbody>
+</table>
+<p class="hint">La console ne garde pas les PDF : seule leur empreinte est notée. Pour retrouver un rapport, le produire à nouveau (nouvelle version) ou comparer l'empreinte du fichier rangé.</p>
+{{else}}<p class="muted">Aucun rapport produit pour ce client.</p>{{end}}
+</section>
+{{end}}

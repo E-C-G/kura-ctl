@@ -2,6 +2,12 @@ package pdf
 
 import (
 	"bytes"
+	"compress/zlib"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,5 +99,67 @@ func TestDocument(t *testing.T) {
 	second := bytes.Index(b, []byte("re f"))
 	if first < 0 || first > second {
 		t.Fatal("pied de page sur la mauvaise page")
+	}
+}
+
+func TestImage(t *testing.T) {
+	// PNG transparent : aplati sur fond blanc ; gris seulement : DeviceGray.
+	img := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	img.Set(0, 0, color.NRGBA{A: 0})
+	img.Set(1, 0, color.NRGBA{R: 0, G: 0, B: 0, A: 255})
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	im, err := Decode(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if im.Width != 3 || im.Height != 2 || im.colorSpace != "DeviceGray" {
+		t.Fatalf("image : %+v", im)
+	}
+	zr, _ := zlib.NewReader(bytes.NewReader(im.data))
+	px, _ := io.ReadAll(zr)
+	if len(px) != 6 || px[0] != 255 || px[1] != 0 {
+		t.Fatalf("pixels : %v", px)
+	}
+	img.Set(2, 1, color.NRGBA{R: 255, A: 255})
+	b.Reset()
+	_ = png.Encode(&b, img)
+	if im, _ := Decode(b.Bytes()); im.colorSpace != "DeviceRGB" {
+		t.Fatal("couleur prise pour du gris")
+	}
+	var j bytes.Buffer
+	if err := jpeg.Encode(&j, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(j.Bytes()); err != nil {
+		t.Fatalf("JPEG refusé : %v", err)
+	}
+	if _, err := Decode([]byte("GIF89a")); err == nil {
+		t.Fatal("GIF accepté")
+	}
+	big := image.NewGray(image.Rect(0, 0, MaxImageSide+1, 1))
+	b.Reset()
+	_ = png.Encode(&b, big)
+	if _, err := Decode(b.Bytes()); err == nil {
+		t.Fatal("image trop grande acceptée")
+	}
+	// Une image sur deux pages : un seul objet image, référencé par chaque page.
+	w := &Writer{Created: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	w.AddPage()
+	w.Image(im, 10, 10, 30, 20)
+	w.Polyline([][2]float64{{0, 0}, {10, 10}, {20, 5}}, 0.2, 1)
+	w.AddPage()
+	w.Image(im, 10, 10, 30, 20)
+	out := string(w.Bytes())
+	if strings.Count(out, "/Subtype /Image") != 1 || strings.Count(out, "/XObject << /Im1 11 0 R >>") != 2 || strings.Count(out, "/Im1 Do") != 2 {
+		t.Fatalf("PDF : %s", out)
+	}
+	if !strings.Contains(out, "0.00 841.89 m 10.00 831.89 l 20.00 836.89 l S") {
+		t.Fatal("ligne brisée absente")
+	}
+	if !bytes.Equal(w.Bytes(), w.Bytes()) {
+		t.Fatal("PDF non reproductible")
 	}
 }

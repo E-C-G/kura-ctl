@@ -16,6 +16,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
+| EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` | **lot 1** (sauvegardes réussies : lot 2 après EVO-05 ; dernier test de restauration : lot 3 après EVO-22) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -40,6 +41,8 @@ bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal 
   est consignée dans la base, sans possibilité de modification ni de suppression.
 - **Retrait du suivi** d'un bucket supprimé chez Wasabi (voir plus bas) : il n'est plus
   relevé ni compté, son historique reste en base.
+- **Rapport mensuel** par client (voir plus bas) : PDF à remettre au client ou à garder,
+  montant du mois au prix de vente du client.
 
 Coût estimé, selon la formule publiée par Wasabi : chaque jour,
 `max(stockage actif du compte, 1 To) + stockage supprimé encore facturé`, le stockage
@@ -680,6 +683,88 @@ Ctrl+P sans le bouton n'est pas noté.
 viendra avec les postes macOS). Le lien vers le dernier certificat de PRA attend EVO-22 : la
 fiche dit « aucun test enregistré ».
 
+## Rapport mensuel par client (EVO-13)
+
+Un **PDF par client et par mois calendaire** (du 1er au dernier jour, heure de Paris), qui
+résume le mois écoulé pour **facturer** (volume moyen du mois et montant au prix de vente du
+client) et pour **montrer la valeur du service** au client. Page **Rapports** de la console :
+choix du client, du mois (par défaut le mois précédent), de la langue (français ou anglais) et
+de la version, bouton *Aperçu* (le rapport en HTML), puis *Produire le PDF*. La page du client
+(`/clients/<code>`, liens depuis la vue d'ensemble et la page Rapports) règle son prix de vente,
+produit ses rapports et liste ceux déjà produits.
+
+**Version client**, à remettre : en-tête de l'entreprise, client, mois, date d'émission, numéro
+(`ACME-2026-11`) ; synthèse en trois lignes (volume en fin de mois, évolution, état général :
+« tout est en ordre » ou les points à voir) ; espace sauvegardé par bucket (début et fin du mois,
+moyenne, objets, courbe jour par jour dessinée en traits) ; activité (envoyé, téléchargé) ;
+protection (versioning, Object Lock et rétention, conformité au modèle, dernière fiche de
+restauration remise) ; montant du mois si un prix est réglé. Les sauvegardes réussies et le
+dernier test de restauration affichent « non suivi par la console » : ils viendront avec EVO-05
+(lot 2) et EVO-22 (lot 3).
+
+**Version interne**, qui ne sort pas de chez vous (mention « Document interne, ne pas
+transmettre au client » en haut de chaque page) : la même chose, plus le coût Wasabi estimé du
+client (avec sa part du minimum d'1 To quand le compte est sous ce seuil), la marge, le
+supprimé encore facturé, les clés des postes (identifiants tronqués, dernière utilisation
+connue, clés à révoquer) et les notes de poste. Sans prix de vente, elle signale « prix de
+vente non réglé ».
+
+**Calculs.**
+
+- Volumes : stockage actif comme Wasabi le facture (objets arrondis et métadonnées), en To de
+  1024 Go, d'après `usage_daily`. Un jour sans relevé est signalé (« 2 jours sans relevé ») et la
+  moyenne est calculée sur les jours relevés. Un bucket importé ou retiré en cours de mois
+  compte pour les jours où il était suivi.
+- **Prix de vente** (page du client, euros HT par mois) : forfait par poste, prix par To de
+  stockage, minimum facultatif. Montant = forfait × postes facturés + prix par To × volume
+  moyen du mois, puis le minimum s'il est plus élevé. Un poste est facturé s'il a au moins un
+  bucket du client suivi pendant le mois, même une partie du mois. Le volume facturé est le
+  volume moyen du mois (somme, pour chaque bucket, de sa moyenne au prorata des jours où il
+  était suivi). Sans prix, le rapport est produit sans la section montant. Le changement de
+  prix suit le circuit habituel : aperçu (ancien et nouveau prix), saisie du code du client,
+  écriture, relecture, ligne d'audit avec l'ancienne et la nouvelle valeur ; refus si le prix a
+  changé depuis l'aperçu.
+- **Coût Wasabi** du client : la formule de la vue d'ensemble appliquée jour par jour au mois ;
+  le complément jusqu'à 1 To d'un compte sous le minimum est partagé entre les clients au
+  prorata de leur stockage actif du jour. La somme des parts des clients est le coût du compte.
+  La marge n'est calculée que si le tarif Wasabi des réglages est en euros.
+- La dernière utilisation des clés est celle lue chez Wasabi par la page du bucket ou la
+  confirmation d'installation, gardée en base avec sa date : le rapport ne lit rien chez Wasabi.
+
+**Production.** Un mois non terminé se prévisualise (« mois non terminé ») mais ne se produit
+pas en PDF. Chaque PDF produit laisse une ligne dans `report_issued` (client, mois, version,
+langue, numéro de version, empreinte SHA-256 du fichier, comment, opérateur, date) et une ligne
+au journal d'audit ; la console ne garde pas le fichier. Produire à nouveau le même mois donne
+« version 2 » (un relevé arrivé en retard peut changer les chiffres). Le pied de page porte
+l'empreinte SHA-256 du **contenu** du rapport (un fichier ne peut pas contenir sa propre
+empreinte) ; celle du fichier est sur la page du client. Le PDF ne dépend que des données, de
+la date d'émission (le jour) et du numéro de version : la console et la commande produisent le
+même fichier.
+
+**Tous les clients du mois.** *Télécharger les rapports du mois* (page Rapports) produit en une
+fois la version client de chaque client ayant un bucket suivi ce mois-là, dans un zip (un PDF
+par client, `<code client>-<mois>.pdf`), prêt à envoyer à la main. La version interne n'y est
+jamais. L'envoi par e-mail viendra dans une évolution à part.
+
+**Commande.** Sans ouvrir la console ni saisir le mot de passe maître (elle ne lit que la base) :
+
+```sh
+kura-ctl report --client acme --month 2026-11 [--internal] [--lang fr|en] [-o rapport.pdf] [--data <dossier>]
+kura-ctl report --all --month 2026-11 [--lang fr|en] [-o rapports-2026-11.zip]
+```
+
+**En-tête de l'entreprise** (Réglages › En-tête des rapports) : logo PNG ou JPEG de 500 Ko au
+plus (2000 pixels de côté au plus), gardé dans la base, et raison sociale, adresse, téléphone,
+e-mail, SIRET et site web, chacun facultatif ; sans logo, l'en-tête est en texte seul. Le logo
+est intégré au PDF par `internal/pdf` avec la bibliothèque standard de Go (transparence aplatie
+sur fond blanc) : aucune dépendance ajoutée. Chaque changement laisse une ligne d'audit.
+
+**Confidentialité.** Aucun secret dans le rapport, quelle que soit la version ; aucun nom de
+fichier ni chemin sauvegardé ; le rapport ne nomme que le client demandé (un bucket d'un autre
+client, même sur un poste de même nom, est exclu). La version client ne contient ni coût
+Wasabi, ni marge, ni note de poste, ni identifiant de clé : un test le vérifie sur le texte du
+PDF, en français et en anglais.
+
 ## Sécurité
 
 - **Écoute locale uniquement** (`127.0.0.1`) et contrôle de l'en-tête `Host` : une page
@@ -712,8 +797,9 @@ fiche dit « aucun test enregistré ».
 Keyring, KWallet…). Sur un serveur sans interface ou sous WSL, elle le signale dès la
 configuration.
 
-La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients, réglages
-relevés, historique d'usage, journal d'audit.
+La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients et prix de vente,
+réglages relevés, historique d'usage, en-tête et logo des rapports, empreintes des rapports
+produits, journal d'audit.
 
 ## Développement
 

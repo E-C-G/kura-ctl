@@ -22,23 +22,6 @@
 {{end}}
 </div>
 {{if not $p.Blocked}}{{with $p.Doc}}
-<article class="sheet" lang="{{.Lang}}">
-  <h1>{{.Title}}</h1>
-  <p class="sheet-sub">{{.Subtitle}}</p>
-  {{range .Banners}}<p class="flash error sheet-banner">{{.}}</p>{{end}}
-  <table class="kv sheet-meta">{{range .Meta}}<tr><th>{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}</table>
-  {{range .Sections}}<section class="sheet-section" id="{{.ID}}">
-  <h2>{{.Title}}</h2>
-  {{range .Blocks}}{{if eq .Kind "p"}}<p>{{.Text}}</p>
-  {{else if eq .Kind "warn"}}<p class="flash sheet-warn">{{.Text}}</p>
-  {{else if eq .Kind "list"}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>
-  {{else if eq .Kind "steps"}}<ol>{{range .Items}}<li>{{.}}</li>{{end}}</ol>
-  {{else if eq .Kind "table"}}<table>{{if .HasHead}}<thead><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr></thead>{{end}}<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>
-  {{else if eq .Kind "code"}}{{with .Text}}<p class="sheet-code-title">{{.}}</p>{{end}}<pre class="doc sheet-cmd">{{range $i, $l := .Lines}}{{if $i}}
-{{end}}{{$l}}{{end}}</pre>
-  {{end}}{{end}}
-  </section>{{end}}
-  <p class="hint sheet-footer">{{.Footer}}</p>
-</article>
+{{template "sheet" .}}
 {{end}}{{end}}
 {{end}}
