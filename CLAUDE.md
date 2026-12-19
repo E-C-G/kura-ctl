@@ -35,14 +35,15 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 
 | Paquet | Rôle |
 |---|---|
-| `cmd/kura-ctl` | point d'entrée, options (`--data`, `--port`, `--plain-host`, `--reset`…), version injectée par `-ldflags -X main.version` |
+| `cmd/kura-ctl` | point d'entrée, options (`--data`, `--port`, `--plain-host`, `--reset`…), sous-commande `report` (rapport mensuel sans ouvrir la console), version injectée par `-ldflags -X main.version` |
 | `internal/secrets` | mot de passe maître ; clé d'administration Wasabi chiffrée (AES-256-GCM, PBKDF2) dans le trousseau du système |
 | `internal/store` | base SQLite : clients, buckets, usage quotidien, clés des postes, configurations des postes, journal d'audit ; migrations |
 | `internal/wasabi` | client S3, IAM et API Stats ; modèle de réglages, audit des écarts, écritures, création de bucket |
 | `internal/jobs` | relevés des réglages et de l'usage, actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | `config.yaml` du poste : modèles par système, vérification par le code de kura-agent puis par les règles de la console |
 | `internal/fiche` | fiche de restauration (EVO-07) et consigne de garde des clés : document commun au HTML, au Markdown et au PDF (recueil par client), empreintes pour « à réimprimer », commandes par système rejouées contre l'analyseur de `kura-agent restore` et `import` de la série importée, fichiers témoins age |
-| `internal/pdf` | écriture de PDF simples sans dépendance : A4, polices standard (Helvetica, Courier), texte WinAnsi ; largeurs Adobe générées dans `widths.go` |
+| `internal/pdf` | écriture de PDF simples sans dépendance : A4, polices standard (Helvetica, Courier), texte WinAnsi, lignes brisées, images PNG ou JPEG (logo) décodées par la bibliothèque standard ; largeurs Adobe générées dans `widths.go` |
+| `internal/rapport` | rapport mensuel par client (EVO-13) : chiffres du mois depuis la base (volumes, activité, protection, montant au prix de vente, coût Wasabi), document `fiche.Doc` en version client ou interne, en-tête de l'entreprise, PDF, zip du mois, `report_issued` ; partagé par la console et `kura-ctl report` |
 | `internal/kit` | kit zip (Windows, Ubuntu) : kura-agent de la série importée, CLI AWS, paquet, `LISEZMOI.txt` ; cache dans `<données>/kit` |
 | `internal/web` | serveur local, session, pages ; gabarits et fichiers statiques embarqués (`//go:embed`), htmx et Chart.js |
 

@@ -424,6 +424,9 @@ func (s *Server) keysFor(ctx context.Context, o *unlocked, b store.Bucket) keysV
 				view.LastUsed = used
 				if err != nil {
 					view.LastUsedErr = err.Error()
+				} else {
+					// Gardée pour le rapport mensuel (dernière utilisation connue).
+					_ = s.Store.NoteKeyLastUsed(ctx, k.ID, used)
 				}
 			} else {
 				view.Live = "inactive"
@@ -683,6 +686,9 @@ func (s *Server) keyAction(w http.ResponseWriter, r *http.Request) {
 		// de dernière utilisation avec retard). Sans elle, désactiver les autres clés
 		// arrêterait la sauvegarde.
 		lastUsed, err := o.account.AccessKeyLastUsed(wctx, k.ID)
+		if err == nil {
+			_ = s.Store.NoteKeyLastUsed(ctx, k.ID, lastUsed)
+		}
 		verified := r.PostFormValue("verifie") == "on"
 		switch {
 		case err != nil && !verified:

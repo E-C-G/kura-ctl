@@ -1,0 +1,48 @@
+{{define "content"}}{{$d := .Data}}
+<h1>Rapports mensuels</h1>
+<p class="hint">Un rapport par client et par mois calendaire (heure de Paris), à partir des relevés de la console : espace sauvegardé, activité, protection, montant du mois au prix de vente du client. La version interne ajoute le coût Wasabi estimé, la marge, les clés et les notes de poste : elle ne sort pas de chez vous.</p>
+<section>
+<form method="get" action="/rapports" class="inline-form">
+  <label>Client<select name="client" required>
+    <option value="">— choisir —</option>
+    {{range $d.Clients}}<option value="{{.Code}}"{{if eq .Code $d.Client}} selected{{end}}>{{.Code}}{{if and .Name (ne .Name .Code)}} · {{.Name}}{{end}}</option>{{end}}
+  </select></label>
+  <label>Mois<input type="month" name="mois" value="{{$d.Month}}" required></label>
+  <label>Langue<select name="langue"><option value="fr"{{if eq $d.Lang "fr"}} selected{{end}}>français</option><option value="en"{{if eq $d.Lang "en"}} selected{{end}}>anglais</option></select></label>
+  <label>Version<select name="version"><option value="client"{{if eq $d.Variant "client"}} selected{{end}}>client</option><option value="interne"{{if eq $d.Variant "interne"}} selected{{end}}>interne</option></select></label>
+  <button>Aperçu</button>
+</form>
+</section>
+{{with $d.Error}}<p class="flash error">{{.}}</p>{{end}}
+{{with $d.Doc}}
+<div class="actions sheet-actions">
+  <form method="post" action="/rapports/pdf" hx-boost="false">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="client" value="{{$d.Client}}"><input type="hidden" name="mois" value="{{$d.Month}}">
+    <input type="hidden" name="langue" value="{{$d.Lang}}"><input type="hidden" name="version" value="{{$d.Variant}}">
+    <button>Produire le PDF ({{if eq $d.Variant "interne"}}version interne{{else}}version client{{end}})</button>
+  </form>
+  <a class="button ghost" href="/clients/{{$d.Client}}">Page du client</a>
+</div>
+<p class="hint">Chaque PDF produit est noté (empreinte SHA-256 du fichier, journal d'audit) ; la console ne garde pas le fichier. Produire à nouveau le même mois donne une nouvelle version.</p>
+{{template "sheet" .}}
+{{end}}
+<section>
+<h2>Tous les clients du mois</h2>
+<form method="post" action="/rapports/mois" hx-boost="false" class="inline-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Mois<input type="month" name="mois" value="{{$d.Month}}" required></label>
+  <label>Langue<select name="langue"><option value="fr">français</option><option value="en">anglais</option></select></label>
+  <button>Télécharger les rapports du mois</button>
+</form>
+<p class="hint">Un zip prêt à envoyer : la version client de chaque client ayant un bucket suivi ce mois-là, un PDF par client nommé <code>&lt;code client&gt;-&lt;mois&gt;.pdf</code>. La version interne n'y est jamais. Un client sans prix de vente y figure sans la section montant.</p>
+</section>
+{{with $d.Issued}}
+<section>
+<h2>Derniers rapports produits</h2>
+<table>
+  <thead><tr><th>Client</th><th>Mois</th><th>Version</th><th>Langue</th><th>Produit le</th><th>Comment</th><th>Empreinte SHA-256 du PDF</th></tr></thead>
+  <tbody>{{range .}}<tr><td><a href="/clients/{{.Client}}">{{.Client}}</a></td><td>{{.Month}}</td><td>{{.Variant}}{{if gt .Version 1}} · v{{.Version}}{{end}}</td><td>{{.Lang}}</td><td>{{datetime .At}}</td><td>{{.How}}</td><td><code class="hash">{{.SHA256}}</code></td></tr>{{end}}</tbody>
+</table>
+</section>
+{{end}}
+{{end}}

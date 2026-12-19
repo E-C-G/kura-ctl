@@ -40,6 +40,24 @@
   <button>Enregistrer</button>
 </form>
 </section>
+<section class="narrow" id="entete">
+<h2>En-tête des rapports</h2>
+{{$c := .Data.Company}}
+<form method="post" action="/settings/entete" enctype="multipart/form-data" hx-boost="false" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Raison sociale<input name="name" maxlength="500" value="{{$c.Name}}"></label>
+  <label>Adresse<textarea class="note" name="address" maxlength="500">{{$c.Address}}</textarea></label>
+  <label>Téléphone<input name="phone" maxlength="500" value="{{$c.Phone}}"></label>
+  <label>E-mail de contact<input name="email" type="email" maxlength="500" value="{{$c.Email}}"></label>
+  <label>SIRET<input name="siret" maxlength="500" value="{{$c.SIRET}}"></label>
+  <label>Site web<input name="web" maxlength="500" value="{{$c.Web}}"></label>
+  {{with .Data.LogoURI}}<p><img src="{{.}}" alt="Logo réglé" class="sheet-logo"></p>
+  <label class="check"><input type="checkbox" name="remove_logo" value="1"> Retirer le logo</label>{{end}}
+  <label>Logo (PNG ou JPEG, 500 Ko au plus){{if .Data.LogoURI}} : en choisir un autre pour le remplacer{{end}}<input type="file" name="logo" accept="image/png,image/jpeg"></label>
+  <button>Enregistrer</button>
+</form>
+<p class="hint">En haut de chaque page des rapports mensuels. Chaque champ est facultatif ; sans logo, l'en-tête est en texte seul. Le logo est gardé dans la base.</p>
+</section>
 <section class="narrow">
 <h2>Mot de passe maître</h2>
 <form method="post" action="/settings/password" hx-boost="false" autocomplete="off">

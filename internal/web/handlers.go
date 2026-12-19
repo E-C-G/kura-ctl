@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/rapport"
 	"github.com/E-C-G/kura-ctl/internal/secrets"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
@@ -23,8 +25,8 @@ import (
 
 // Réglages de la console (table settings).
 const (
-	setPrice    = "price_per_tb"
-	setCurrency = "currency"
+	setPrice    = jobs.SettingPrice
+	setCurrency = jobs.SettingCurrency
 )
 
 func (s *Server) parseTemplates() error {
@@ -34,9 +36,10 @@ func (s *Server) parseTemplates() error {
 		"money": func(f float64, cur string) string {
 			return strings.Replace(fmt.Sprintf("%.2f", f), ".", ",", 1) + " " + cur
 		},
-		"date":     func(t time.Time) string { return dateFR(t) },
-		"datetime": func(t time.Time) string { return dateTimeFR(t) },
-		"sevclass": func(s string) string { return "sev-" + strings.NewReplacer("é", "e", " ", "-").Replace(s) },
+		"date":      func(t time.Time) string { return dateFR(t) },
+		"pricetext": priceText,
+		"datetime":  func(t time.Time) string { return dateTimeFR(t) },
+		"sevclass":  func(s string) string { return "sev-" + strings.NewReplacer("é", "e", " ", "-").Replace(s) },
 		"retention": func(o wasabi.ObjectLock) string {
 			if !o.Enabled {
 				return "désactivé"
@@ -116,15 +119,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, v v
 	}
 }
 
-func (s *Server) pricing(ctx context.Context) jobs.Pricing {
-	p, _ := s.Store.Setting(ctx, setPrice, "6.99")
-	c, _ := s.Store.Setting(ctx, setCurrency, "$")
-	f, err := strconv.ParseFloat(p, 64)
-	if err != nil || f <= 0 {
-		f = 6.99
-	}
-	return jobs.Pricing{PerTB: f, Currency: c}
-}
+func (s *Server) pricing(ctx context.Context) jobs.Pricing { return jobs.LoadPricing(ctx, s.Store) }
 
 // --- premier lancement et déverrouillage ---------------------------------------
 
@@ -533,13 +528,20 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 
 type settingsView struct {
 	jobs.Pricing
-	Admin  adminSettings
-	Editor string // contact de l'éditeur, imprimé sur les fiches de restauration
+	Admin   adminSettings
+	Editor  string // contact de l'éditeur, imprimé sur les fiches de restauration
+	Company rapport.Company
+	LogoURI template.URL // aperçu du logo réglé
 }
 
 func (s *Server) settingsData(ctx context.Context) settingsView {
 	editor, _ := s.Store.Setting(ctx, setEditor, "")
-	return settingsView{Pricing: s.pricing(ctx), Admin: s.adminSettings(ctx), Editor: editor}
+	v := settingsView{Pricing: s.pricing(ctx), Admin: s.adminSettings(ctx), Editor: editor}
+	v.Company, _ = rapport.LoadCompany(ctx, s.Store)
+	if lh := v.Company.Letterhead(fiche.FR); lh != nil {
+		v.LogoURI = lh.LogoURI
+	}
+	return v
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {

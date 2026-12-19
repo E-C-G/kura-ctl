@@ -272,6 +272,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("GET /clients/{code}/fiches.pdf", s.clientFiches)
 	app.HandleFunc("GET /buckets/{name}/consigne/temoin/{n}", s.ficheWitness)
 	app.HandleFunc("POST /settings/fiche", s.editorSubmit)
+	app.HandleFunc("GET /rapports", s.reportsPage)
+	app.HandleFunc("POST /rapports/pdf", s.reportPDF)
+	app.HandleFunc("POST /rapports/mois", s.reportsZip)
+	app.HandleFunc("GET /clients/{code}", s.clientPage)
+	app.HandleFunc("POST /clients/{code}/prix", s.pricePreviewSubmit)
+	app.HandleFunc("POST /clients/{code}/prix/confirmer", s.priceApply)
+	app.HandleFunc("POST /settings/entete", s.companySubmit)
 	mux.Handle("/", s.requireSession(app))
 	return s.guard(mux), nil
 }
