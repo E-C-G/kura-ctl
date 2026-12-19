@@ -132,11 +132,65 @@ const maxBody = 8 << 20
 // Checks renvoie les checks du projet de la clé. ErrReadWrite si la réponse
 // contient l'UUID ou l'URL de ping d'un check : la clé n'est pas en lecture seule.
 func (c *Client) Checks(ctx context.Context) ([]Check, error) {
+	body, err := c.get(ctx, "/api/v3/checks/")
+	if err != nil {
+		return nil, err
+	}
+	return parseChecks(body)
+}
+
+// Flip est un changement d'état d'un check : passage à up (Up) ou à down.
+type Flip struct {
+	At time.Time
+	Up bool
+}
+
+// ErrCheckNotFound : le check n'est plus dans le projet.
+var ErrCheckNotFound = errors.New("check introuvable chez healthchecks")
+
+// uniqueKeyRe : forme d'un unique_key (SHA-1 en hexadécimal).
+var uniqueKeyRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// ValidUniqueKey : forme d'un unique_key.
+func ValidUniqueKey(k string) bool { return uniqueKeyRe.MatchString(k) }
+
+// Flips renvoie les changements d'état d'un check (healthchecks les garde trois mois),
+// le plus récent d'abord.
+func (c *Client) Flips(ctx context.Context, uniqueKey string) ([]Flip, error) {
+	if !uniqueKeyRe.MatchString(uniqueKey) {
+		return nil, errors.New("unique_key invalide")
+	}
+	body, err := c.get(ctx, "/api/v3/checks/"+uniqueKey+"/flips/")
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Flips []struct {
+			Timestamp string `json:"timestamp"`
+			Up        int    `json:"up"`
+		} `json:"flips"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("healthchecks : réponse illisible : %w", err)
+	}
+	out := make([]Flip, 0, len(raw.Flips))
+	for _, f := range raw.Flips {
+		at, err := time.Parse(time.RFC3339, f.Timestamp)
+		if err != nil {
+			return nil, fmt.Errorf("healthchecks : date de changement illisible : %q", f.Timestamp)
+		}
+		out = append(out, Flip{At: at.UTC(), Up: f.Up == 1})
+	}
+	return out, nil
+}
+
+// get appelle un chemin de l'API et renvoie le corps d'une réponse 200.
+func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	// L'adresse vient des réglages : seulement https://<hôte>[:port], contrôlé ici aussi.
 	if !baseRe.MatchString(c.Base) {
 		return nil, errors.New("adresse de l'API : HTTPS obligatoire, https://<hôte>[:port] sans chemin")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/api/v3/checks/", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -161,12 +215,14 @@ func (c *Client) Checks(ctx context.Context) ([]Check, error) {
 		return nil, ErrUnauthorized
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, ErrRateLimited
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, ErrCheckNotFound
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("healthchecks : réponse %d", resp.StatusCode)
 	case len(body) > maxBody:
 		return nil, errors.New("healthchecks : réponse trop grande")
 	}
-	return parseChecks(body)
+	return body, nil
 }
 
 func parseChecks(body []byte) ([]Check, error) {
@@ -189,8 +245,8 @@ func parseChecks(body []byte) ([]Check, error) {
 		if err := json.Unmarshal(b, &a); err != nil {
 			return nil, fmt.Errorf("healthchecks : check illisible : %w", err)
 		}
-		if a.UniqueKey == "" {
-			return nil, errors.New("healthchecks : check sans unique_key (API v3 attendue)")
+		if !uniqueKeyRe.MatchString(a.UniqueKey) {
+			return nil, errors.New("healthchecks : check sans unique_key valable (API v3 attendue)")
 		}
 		out = append(out, Check{Name: a.Name, Slug: a.Slug, Tags: a.Tags, Status: a.Status, Started: a.Started,
 			LastPing: parseTime(a.LastPing), NextPing: parseTime(a.NextPing), Timeout: a.Timeout,

@@ -3,6 +3,7 @@
 <h1>{{$d.Client.Code}}{{if and $d.Client.Name (ne $d.Client.Name $d.Client.Code)}} <span class="muted">· {{$d.Client.Name}}</span>{{end}}</h1>
 <section>
 <h2>Buckets</h2>
+{{with $d.HC}}{{if .Configured}}<p class="hc-summary">Dernière sauvegarde : <span class="badge ok">{{.OK}} OK</span> {{if .Late}}<span class="badge sev-moyenne">{{.Late}} en retard</span> {{end}}{{if .Down}}<span class="badge sev-haute">{{.Down}} en échec</span> {{end}}{{if .Others}}<span class="muted">{{.Others}} en pause ou nouveau(x)</span> {{end}}{{if .Untracked}}<span class="muted">{{.Untracked}} non suivi(s)</span>{{end}}</p>{{end}}{{end}}
 <table>
   <thead><tr><th>Bucket</th><th>Poste</th><th>Suivi</th></tr></thead>
   <tbody>{{range $d.Buckets}}<tr><td>{{if .RemovedAt.IsZero}}<a href="/buckets/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td>{{.Poste}}</td><td>{{if .RemovedAt.IsZero}}depuis le {{date .ImportedAt}}{{else}}<span class="muted">retiré le {{date .RemovedAt}}</span>{{end}}</td></tr>{{end}}</tbody>

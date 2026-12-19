@@ -16,7 +16,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
-| EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste | **lot 1** (historique, bande des 90 jours et compteur par client : lot 2) |
+| EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` | **lot 1** (sauvegardes réussies : lot 2 après EVO-05 ; dernier test de restauration : lot 3 après EVO-22) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -746,10 +746,27 @@ signale.
 Un `/start` n'avance pas le « dernier signal » chez healthchecks (seuls le succès et `/fail`
 le font ; vérifié dans le code de healthchecks, `Check.ping`) : il ne passe pas un poste en OK.
 
-**Lot 2** (à venir) : changements d'état gardés sans limite (l'API n'en garde que trois mois),
-jours avec une sauvegarde réussie pour le rapport mensuel (EVO-13, lot 2), bande des 90 jours
-sur la page du poste (jours « non relevé » quand la console était fermée) et compteur par
-client.
+**Historique (lot 2).**
+
+- **Changements d'état** : une fois par heure (et tout de suite après un lien),
+  `GET /api/v3/checks/<unique_key>/flips/` pour chaque check lié ; les passages à « échec » et
+  les retours à OK sont gardés dans la console **sans limite**, alors que healthchecks n'en
+  garde que trois mois. La page du poste liste les 20 derniers, avec la durée de l'état
+  précédent.
+- **Jours relevés** (`hc_days`, jours de Paris) : à chaque relevé, le jour est noté relevé,
+  avec l'état en fin de jour ; il compte **un succès** quand le dernier signal avance ce
+  jour-là et que le check est OK. Un `/start` seul n'avance pas le dernier signal ; un `/fail`
+  l'avance mais passe le check en échec : ni l'un ni l'autre ne compte un succès. Un jour où
+  la console est restée fermée n'a pas de ligne : il est « non relevé », jamais « échec ». Le
+  rapport mensuel (EVO-13, lot 2) lit ces jours (`Store.HCSuccessDays`).
+- **Bande des 90 jours** sur la page du poste, un carré par jour : succès, échec (passage à
+  échec ce jour-là, ou échec en fin de jour), rien reçu, non relevé (console fermée), avant le
+  suivi ; avec le nombre de jours réussis.
+- **Page du client** : nombre de postes OK, en retard, en échec, et non suivis.
+
+Les jours de succès ne se rattrapent pas : seuls les changements d'état comblent les trous
+d'une console fermée. Une console qui tournerait en continu sur un serveur n'aurait plus de
+jours « non relevé », sans autre changement.
 
 ## Rapport mensuel par client (EVO-13)
 

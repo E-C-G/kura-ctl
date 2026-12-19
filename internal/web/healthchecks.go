@@ -30,6 +30,7 @@ type hcSession struct {
 	blocked bool                 // un relevé a vu une clé en lecture et écriture : relevés arrêtés
 	kick    chan struct{}        // relevé immédiat
 	polling sync.Mutex           // un relevé à la fois
+	flipsAt time.Time            // dernier relevé réussi des changements d'état
 }
 
 func (h *hcSession) snapshot() (key string, checks []healthchecks.Check, blocked bool) {
@@ -93,8 +94,29 @@ func (s *Server) hcPoll(o *unlocked) error {
 	if o.hc.key == key {
 		o.hc.checks = res.Checks
 	}
+	due := s.now().Sub(o.hc.flipsAt) >= jobs.HCFlipsEvery || len(res.Linked) > 0
 	o.hc.mu.Unlock()
+	// Changements d'état : une fois par heure (un appel par check lié), et tout de
+	// suite après un lien.
+	if due {
+		if _, err := jobs.PollHCFlips(ctx, s.Store, s.hcClient(ctx, key)); err != nil {
+			if o.ctx.Err() == nil {
+				s.Log.Warn("healthchecks : changements d'état", "err", err)
+			}
+			return nil
+		}
+		o.hc.mu.Lock()
+		o.hc.flipsAt = s.now()
+		o.hc.mu.Unlock()
+	}
 	return nil
+}
+
+// hcFlipsNow : prochain relevé avec les changements d'état (après un lien manuel).
+func (h *hcSession) flipsNow() {
+	h.mu.Lock()
+	h.flipsAt = time.Time{}
+	h.mu.Unlock()
 }
 
 // hcLoop relève tout de suite, puis toutes les 10 minutes ou à la demande, tant que
@@ -255,7 +277,29 @@ type hcPanel struct {
 	Cell    hcCell
 	Choices []hcChoice
 	Period  string
+	Band    []hcBandCell // 90 derniers jours, le plus ancien d'abord
+	BandOK  int          // jours avec un succès dans la bande
+	Flips   []hcFlipRow  // derniers changements d'état
 }
+
+// hcBandCell : un carré de la bande des jours.
+type hcBandCell struct {
+	jobs.HCBandDay
+	Title string
+}
+
+// hcFlipRow : un changement d'état affiché.
+type hcFlipRow struct {
+	At    time.Time
+	Up    bool
+	Since string // durée de l'état précédent
+}
+
+// BandDays : profondeur de la bande sur la page du poste.
+const BandDays = 90
+
+var bandLabels = map[string]string{jobs.DayOK: "succès", jobs.DayFail: "échec", jobs.DayNone: "rien reçu",
+	jobs.DayUnread: "non relevé (console fermée)", jobs.DayBefore: "avant le suivi"}
 
 func (s *Server) hcPanelFor(ctx context.Context, b store.Bucket) hcPanel {
 	h, _, checks := s.hcHeaderFor(ctx)
@@ -272,6 +316,29 @@ func (s *Server) hcPanelFor(ctx context.Context, b store.Bucket) hcPanel {
 	}
 	if st.Grace > 0 && p.Period != "" {
 		p.Period += ", délai de grâce " + duration(st.Grace)
+	}
+	if p.Cell.Link.UniqueKey != "" {
+		if band, err := jobs.HCBand(ctx, s.Store, b.Name, p.Cell.Link.LinkedAt, s.now(), BandDays); err == nil {
+			for _, d := range band {
+				t, _ := time.ParseInLocation("2006-01-02 15:04", d.Day+" 12:00", jobs.Paris) // midi : même jour partout
+				p.Band = append(p.Band, hcBandCell{HCBandDay: d, Title: dateFR(t) + " : " + bandLabels[d.Kind]})
+				if d.Kind == jobs.DayOK {
+					p.BandOK++
+				}
+			}
+		}
+		if flips, err := s.Store.HCFlips(ctx, b.Name, time.Time{}, 21); err == nil {
+			for i, f := range flips {
+				if i == 20 {
+					break
+				}
+				row := hcFlipRow{At: f.At, Up: f.Up}
+				if i+1 < len(flips) {
+					row.Since = since(f.At.Sub(flips[i+1].At))
+				}
+				p.Flips = append(p.Flips, row)
+			}
+		}
 	}
 	links, _ := s.Store.HCLinks(ctx)
 	taken := map[string]bool{}
@@ -293,6 +360,44 @@ func (s *Server) hcPanelFor(ctx context.Context, b store.Bucket) hcPanel {
 		return p.Choices[i].Label < p.Choices[j].Label
 	})
 	return p
+}
+
+// since : durée d'un état, en clair et arrondie.
+func since(d time.Duration) string {
+	switch {
+	case d >= 48*time.Hour:
+		return plural(int(d/(24*time.Hour)), "jour")
+	case d >= 2*time.Hour:
+		return plural(int(d/time.Hour), "heure")
+	}
+	return plural(max(int(d/time.Minute), 1), "minute")
+}
+
+// hcCounts : postes d'un client par état de leur dernière sauvegarde.
+type hcCounts struct {
+	Configured             bool
+	OK, Late, Down, Others int
+	Untracked              int
+}
+
+func (s *Server) hcCountsFor(ctx context.Context, buckets []store.Bucket) hcCounts {
+	h, _, _ := s.hcHeaderFor(ctx)
+	c := hcCounts{Configured: h.Configured}
+	for _, cell := range s.hcCells(ctx, buckets, h.Configured) {
+		switch cell.Kind {
+		case jobs.HCOK:
+			c.OK++
+		case jobs.HCGrace:
+			c.Late++
+		case jobs.HCDown, jobs.HCMissing:
+			c.Down++
+		case jobs.HCUntracked:
+			c.Untracked++
+		default:
+			c.Others++
+		}
+	}
+	return c
 }
 
 // duration : durée en secondes, en clair.
@@ -447,7 +552,8 @@ func (s *Server) hcLinkSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = s.Store.Audit(ctx, "lien au check healthchecks", name, store.ResultOK, "manuel : check "+jobs.CheckLabel(*found))
-		// État tout de suite, sans attendre le prochain relevé.
+		// État et changements d'état tout de suite, sans attendre le prochain relevé.
+		o.hc.flipsNow()
 		if err := s.hcPoll(o); err != nil {
 			s.flash(r, "Check lié ; le relevé a échoué ("+err.Error()+") : état au prochain relevé.")
 			break

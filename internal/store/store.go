@@ -213,6 +213,25 @@ var migrations = []string{
 		grace       INTEGER NOT NULL DEFAULT 0,
 		read_at     TEXT NOT NULL
 	);`,
+	// 12 : historique de l'état des postes (EVO-05, lot 2). hc_flips : changements
+	// d'état relevés chez healthchecks, gardés sans limite (l'API n'en garde que trois
+	// mois) ; up = 1 : passage à up, 0 : à down. hc_days : jours où la console a relevé
+	// l'état (jour de Paris), avec au moins un succès observé ou non, et l'état en fin
+	// de jour ; un jour absent n'a pas été relevé (console fermée).
+	`CREATE TABLE hc_flips (
+		bucket  TEXT NOT NULL REFERENCES buckets(name),
+		at      TEXT NOT NULL,
+		up      INTEGER NOT NULL,
+		PRIMARY KEY (bucket, at)
+	);
+	CREATE TABLE hc_days (
+		bucket      TEXT NOT NULL REFERENCES buckets(name),
+		day         TEXT NOT NULL,
+		success     INTEGER NOT NULL DEFAULT 0,
+		end_status  TEXT NOT NULL DEFAULT '',
+		read_at     TEXT NOT NULL,
+		PRIMARY KEY (bucket, day)
+	);`,
 }
 
 func (s *Store) migrate() error {
