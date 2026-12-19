@@ -41,7 +41,8 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 | `internal/wasabi` | client S3, IAM et API Stats ; modèle de réglages, audit des écarts, écritures, création de bucket |
 | `internal/jobs` | relevés des réglages et de l'usage, actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | `config.yaml` du poste : modèles par système, vérification par le code de kura-agent puis par les règles de la console |
-| `internal/fiche` | fiche de restauration (EVO-07) et consigne de garde des clés : document commun au HTML et au Markdown, commandes par système rejouées contre l'analyseur de `kura-agent restore` et `import` de la série importée, fichiers témoins age |
+| `internal/fiche` | fiche de restauration (EVO-07) et consigne de garde des clés : document commun au HTML, au Markdown et au PDF (recueil par client), empreintes pour « à réimprimer », commandes par système rejouées contre l'analyseur de `kura-agent restore` et `import` de la série importée, fichiers témoins age |
+| `internal/pdf` | écriture de PDF simples sans dépendance : A4, polices standard (Helvetica, Courier), texte WinAnsi ; largeurs Adobe générées dans `widths.go` |
 | `internal/kit` | kit zip (Windows, Ubuntu) : kura-agent de la série importée, CLI AWS, paquet, `LISEZMOI.txt` ; cache dans `<données>/kit` |
 | `internal/web` | serveur local, session, pages ; gabarits et fichiers statiques embarqués (`//go:embed`), htmx et Chart.js |
 

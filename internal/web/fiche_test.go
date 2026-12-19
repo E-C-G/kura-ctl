@@ -234,3 +234,151 @@ func TestFicheStaleBanner(t *testing.T) {
 		t.Fatalf("consigne sans chiffrement : %d", rec.Code)
 	}
 }
+
+var empreinteRe = regexp.MustCompile(`name="empreinte" value="([0-9a-f]+)"`)
+
+// ageConfigText : modèle du poste, plus un export chiffré pour la clé age donnée.
+func ageConfigText(b store.Bucket, recipient string) string {
+	return strings.Replace(poste.TemplateFor(b, store.PlatformWindows), "\njobs:\n", `
+tools:
+  zip: "C:/Program Files/7-Zip/7z.exe"
+prepare:
+  - id: courrier
+    type: zip
+    source: "D:/Courrier"
+  - id: courrier-chiffre
+    type: age
+    input: courrier
+    recipients:
+      - `+recipient+`
+
+jobs:
+  - id: courrier
+    source: "${STAGING:courrier-chiffre}"
+    destination: COURRIER
+`, 1)
+}
+
+// Fiche remise (impression, PDF, recueil), puis à réimprimer quand ce qu'elle décrit
+// change ; consigne à remettre quand un destinataire change.
+func TestFicheReprint(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	ctx := context.Background()
+	b, _ := hn.st.Bucket(ctx, "acme-srv01")
+	keyA, _ := age.GenerateX25519Identity()
+	keyB, _ := age.GenerateX25519Identity()
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste", url.Values{"csrf": {tok}, "yaml": {ageConfigText(b, keyA.Recipient().String())}}, nil), "/buckets/acme-srv01")
+
+	bucketPage := func() string { return html.UnescapeString(hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()) }
+	overview := func() string { return html.UnescapeString(hn.do("GET", "/", nil, nil).Body.String()) }
+	if p := bucketPage(); !strings.Contains(p, "Fiche jamais imprimée") || !strings.Contains(p, "Consigne de garde des clés jamais remise") ||
+		!strings.Contains(p, `href="/buckets/acme-srv01/fiche.pdf"`) {
+		t.Fatal("page du bucket : état « jamais imprimée » ou lien PDF absent")
+	}
+	if strings.Contains(overview(), "à réimprimer :") {
+		t.Fatal("fiche jamais imprimée signalée à réimprimer")
+	}
+
+	// Impression depuis la page : l'empreinte de la page doit être celle d'à présent.
+	m := empreinteRe.FindStringSubmatch(hn.do("GET", "/buckets/acme-srv01/fiche", nil, nil).Body.String())
+	if m == nil {
+		t.Fatal("page de la fiche sans empreinte pour l'impression")
+	}
+	if rec := hn.do("POST", "/buckets/acme-srv01/fiche/imprimee", url.Values{"csrf": {tok}, "empreinte": {"0000"}}, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("impression d'une page périmée : %d", rec.Code)
+	}
+	if got, _ := hn.st.FichesIssued(ctx, "acme-srv01"); len(got) != 0 {
+		t.Fatalf("impression refusée notée : %v", got)
+	}
+	if rec := hn.do("POST", "/buckets/acme-srv01/fiche/imprimee", url.Values{"csrf": {"faux"}, "empreinte": {m[1]}}, nil); rec.Code == http.StatusNoContent {
+		t.Fatal("impression notée sans jeton anti-CSRF")
+	}
+	if rec := hn.do("POST", "/buckets/acme-srv01/fiche/imprimee", url.Values{"csrf": {tok}, "empreinte": {m[1]}}, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("impression : %d %s", rec.Code, rec.Body.String())
+	}
+	if p := bucketPage(); !strings.Contains(p, "Fiche à jour : remise le") || !strings.Contains(p, "(impression, en français)") {
+		t.Fatal("fiche imprimée non signalée à jour")
+	}
+
+	// Consigne en PDF.
+	pdf := hn.do("GET", "/buckets/acme-srv01/consigne.pdf?langue=en", nil, nil)
+	if pdf.Header().Get("Content-Type") != "application/pdf" || !strings.Contains(pdf.Header().Get("Content-Disposition"), "key-custody-acme-srv01-") ||
+		!bytes.HasPrefix(pdf.Body.Bytes(), []byte("%PDF-")) || bytes.Contains(pdf.Body.Bytes(), []byte(keyA.String())) {
+		t.Fatalf("consigne en PDF : %v", pdf.Header())
+	}
+	if !strings.Contains(bucketPage(), "Consigne à jour : remise le") {
+		t.Fatal("consigne remise non signalée à jour")
+	}
+
+	// Un champ change : fiche à réimprimer, consigne toujours à jour (les détenteurs
+	// et les lieux n'ont pas changé).
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/fiche/champs", notesForm(tok, "acme-srv01", "contact_name", "Alice"), nil), "/buckets/acme-srv01")
+	if p := bucketPage(); !strings.Contains(p, "Fiche de restauration à réimprimer") || strings.Contains(p, "Consigne de garde des clés à remettre") {
+		t.Fatal("champ changé : état des fiches")
+	}
+	ov := overview()
+	if !strings.Contains(ov, "fiche de restauration à réimprimer : ce qu'elle décrit a changé") || !strings.Contains(ov, `href="/buckets/acme-srv01#fiche"`) ||
+		strings.Contains(ov, "consigne de garde des clés à remettre") || !strings.Contains(ov, "1 à réimprimer") {
+		t.Fatal("vue d'ensemble : fiche à réimprimer non signalée")
+	}
+
+	// PDF de la fiche : de nouveau à jour.
+	pdf = hn.do("GET", "/buckets/acme-srv01/fiche.pdf", nil, nil)
+	if !bytes.HasPrefix(pdf.Body.Bytes(), []byte("%PDF-")) || !strings.Contains(pdf.Header().Get("Content-Disposition"), "fiche-restauration-acme-srv01-") {
+		t.Fatalf("fiche en PDF : %v", pdf.Header())
+	}
+	if strings.Contains(overview(), "à réimprimer :") {
+		t.Fatal("fiche retéléchargée toujours à réimprimer")
+	}
+
+	// Nouveau destinataire age : fiche et consigne à refaire.
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste", url.Values{"csrf": {tok}, "yaml": {ageConfigText(b, keyB.Recipient().String())}}, nil), "/buckets/acme-srv01")
+	ov = overview()
+	if !strings.Contains(ov, "fiche de restauration à réimprimer") || !strings.Contains(ov, "consigne de garde des clés à remettre au client") {
+		t.Fatal("nouveau destinataire : fiche ou consigne non signalée")
+	}
+
+	// Recueil du client : la fiche de acme-srv01, et acme-srv02 (sans configuration)
+	// nommé en page de garde.
+	if err := hn.st.ImportBucket(ctx, store.Bucket{Name: "acme-srv02", Region: "eu-central-1", ClientCode: "acme", Poste: "SRV02"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := hn.st.EnsureClient(ctx, store.Client{Code: "beta", Name: "Beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := hn.st.ImportBucket(ctx, store.Bucket{Name: "beta-srv01", Region: "eu-central-1", ClientCode: "beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(overview(), `href="/clients/acme/fiches.pdf"`) {
+		t.Fatal("vue d'ensemble sans le recueil du client")
+	}
+	book := hn.do("GET", "/clients/acme/fiches.pdf", nil, nil)
+	body := book.Body.Bytes()
+	if book.Code != http.StatusOK || !bytes.HasPrefix(body, []byte("%PDF-")) || !strings.Contains(book.Header().Get("Content-Disposition"), "fiches-restauration-acme-") ||
+		!bytes.Contains(body, []byte("acme-srv02")) || !bytes.Contains(body, []byte("importer d'abord")) || bytes.Contains(body, []byte(keyB.String())) {
+		t.Fatalf("recueil : %d %v", book.Code, book.Header())
+	}
+	if bytes.Count(body, []byte("/Type /Page ")) < 3 {
+		t.Fatal("recueil sans page de garde ni fiche")
+	}
+	if got, _ := hn.st.FichesIssued(ctx, "acme-srv01"); got["fiche"].How != "recueil PDF du client" {
+		t.Fatalf("fiche du recueil non notée : %+v", got)
+	}
+	if got, _ := hn.st.FichesIssued(ctx, "acme-srv02"); len(got) != 0 {
+		t.Fatal("fiche refusée notée comme remise")
+	}
+	if rec := hn.do("GET", "/clients/beta/fiches.pdf", nil, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("recueil sans fiche possible : %d", rec.Code)
+	}
+	if rec := hn.do("GET", "/clients/inconnu/fiches.pdf", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("client inconnu : %d", rec.Code)
+	}
+
+	journal := html.UnescapeString(hn.do("GET", "/audit", nil, nil).Body.String())
+	for _, want := range []string{"fiche de restauration imprimée", "consigne de garde des clés téléchargée (PDF)", "fiche de restauration téléchargée (PDF)",
+		"recueil des fiches de restauration téléchargé", "1 fiche(s) : acme-srv01 ; 1 refusée(s)"} {
+		if !strings.Contains(journal, want) {
+			t.Errorf("journal sans %q", want)
+		}
+	}
+}

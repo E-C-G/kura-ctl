@@ -308,3 +308,40 @@ func TestPosteNotes(t *testing.T) {
 		t.Fatalf("champs : %+v", got)
 	}
 }
+
+func TestFichesIssued(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.MarkFicheIssued(ctx, "inconnu", FicheIssued{Kind: "fiche"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bucket inconnu : %v", err)
+	}
+	if err := s.EnsureClient(ctx, Client{Code: "acme", Name: "Acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ImportBucket(ctx, Bucket{Name: "acme-srv01", Region: "eu-central-1", ClientCode: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FichesIssued(ctx, "acme-srv01")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("aucune remise attendue : %v %v", got, err)
+	}
+	for _, f := range []FicheIssued{
+		{Kind: "fiche", Fingerprint: "aaa", Lang: "fr", How: "PDF"},
+		{Kind: "fiche", Fingerprint: "bbb", Lang: "en", How: "impression"}, // remplace la précédente
+		{Kind: "consigne", Fingerprint: "ccc", Lang: "fr", How: "Markdown"},
+	} {
+		if err := s.MarkFicheIssued(ctx, "acme-srv01", f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = s.FichesIssued(ctx, "acme-srv01")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if f := got["fiche"]; f.Fingerprint != "bbb" || f.Lang != "en" || f.How != "impression" || f.At.IsZero() {
+		t.Fatalf("fiche : %+v", f)
+	}
+	if got["consigne"].Fingerprint != "ccc" {
+		t.Fatalf("consigne : %+v", got["consigne"])
+	}
+}

@@ -211,9 +211,14 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 		ov.BilledCost = MinBilledTB * p.PerTB
 		ov.MinimumHits = true
 	}
-	rank := map[string]int{wasabi.Critical: 0, wasabi.High: 1, wasabi.Medium: 2, wasabi.Info: 3}
-	sort.SliceStable(ov.Alerts, func(i, j int) bool { return rank[ov.Alerts[i].Severity] < rank[ov.Alerts[j].Severity] })
+	SortAlerts(ov.Alerts)
 	return ov, nil
+}
+
+// SortAlerts range les alertes de la plus grave à la moins grave (ordre stable).
+func SortAlerts(alerts []Alert) {
+	rank := map[string]int{wasabi.Critical: 0, wasabi.High: 1, wasabi.Medium: 2, wasabi.Info: 3}
+	sort.SliceStable(alerts, func(i, j int) bool { return rank[alerts[i].Severity] < rank[alerts[j].Severity] })
 }
 
 // HumanBytes écrit une taille en base 1024, comme la facturation Wasabi

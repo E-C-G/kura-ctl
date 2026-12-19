@@ -250,6 +250,7 @@ type overviewData struct {
 	jobs.Overview
 	Pricing jobs.Pricing
 	Report  jobs.Report
+	Sheets  []clientSheets // fiches de restauration, par client
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -263,11 +264,14 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/buckets")
 		return
 	}
+	ov.Alerts = append(ov.Alerts, s.ficheAlerts(r.Context(), ov.Buckets)...)
+	jobs.SortAlerts(ov.Alerts)
 	var rep jobs.Report
 	if o := s.current(); o != nil {
 		rep = o.runner.Last()
 	}
-	s.render(w, r, "overview", view{Title: "Vue d'ensemble", Nav: "overview", Data: overviewData{Overview: ov, Pricing: p, Report: rep}})
+	s.render(w, r, "overview", view{Title: "Vue d'ensemble", Nav: "overview",
+		Data: overviewData{Overview: ov, Pricing: p, Report: rep, Sheets: s.clientSheetsFor(r.Context(), ov.Buckets)}})
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {

@@ -261,10 +261,15 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /buckets/{name}/poste/appliquee", s.posteApplied)
 	app.HandleFunc("GET /buckets/{name}/kit/{token}", s.downloadKit)
 	app.HandleFunc("GET /buckets/{name}/fiche", s.fichePageHandler("fiche"))
-	app.HandleFunc("GET /buckets/{name}/fiche.md", s.ficheMarkdown("fiche"))
+	app.HandleFunc("GET /buckets/{name}/fiche.md", s.ficheDownload("fiche", "md"))
+	app.HandleFunc("GET /buckets/{name}/fiche.pdf", s.ficheDownload("fiche", "pdf"))
+	app.HandleFunc("POST /buckets/{name}/fiche/imprimee", s.fichePrinted("fiche"))
 	app.HandleFunc("POST /buckets/{name}/fiche/champs", s.ficheNotesSubmit)
 	app.HandleFunc("GET /buckets/{name}/consigne", s.fichePageHandler("consigne"))
-	app.HandleFunc("GET /buckets/{name}/consigne.md", s.ficheMarkdown("consigne"))
+	app.HandleFunc("GET /buckets/{name}/consigne.md", s.ficheDownload("consigne", "md"))
+	app.HandleFunc("GET /buckets/{name}/consigne.pdf", s.ficheDownload("consigne", "pdf"))
+	app.HandleFunc("POST /buckets/{name}/consigne/imprimee", s.fichePrinted("consigne"))
+	app.HandleFunc("GET /clients/{code}/fiches.pdf", s.clientFiches)
 	app.HandleFunc("GET /buckets/{name}/consigne/temoin/{n}", s.ficheWitness)
 	app.HandleFunc("POST /settings/fiche", s.editorSubmit)
 	mux.Handle("/", s.requireSession(app))
@@ -471,7 +476,9 @@ func sessionOf(r *http.Request) *session {
 	return sess
 }
 
-// redirect : avec htmx, HX-Redirect fait recharger la page entière.
+// redirect : avec htmx, HX-Redirect fait recharger la page entière, sauf vers la même
+// page avec seulement une ancre en plus (/buckets/x#fiche) : le navigateur ne recharge
+// rien et le message reste en attente. Un formulaire qui revient ainsi sur sa page porte hx-boost="false".
 func redirect(w http.ResponseWriter, r *http.Request, to string) {
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", to)

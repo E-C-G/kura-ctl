@@ -66,21 +66,30 @@
     {{if $d.PosteCfg.Saved}}{{if $d.PosteCfg.Sync.Pending}} · <span class="badge sev-moyenne">à appliquer sur le poste</span>{{else if not $d.PosteCfg.Sync.Known}} · <span class="muted">version du poste inconnue</span>{{end}} · <a href="/buckets/{{$d.Name}}/poste/importer">importer depuis le poste</a>{{else}} · <a href="/buckets/{{$d.Name}}/poste/importer">ou l'importer depuis le poste</a>{{end}}</p>
 
   <h2 id="fiche">Fiche de restauration</h2>
-  {{if $d.Fiche.NoConfig}}<p><a class="button ghost" href="/buckets/{{$d.Name}}/poste/importer">Importer d'abord la configuration du poste</a></p>
+  {{if $d.Fiche.NoConfig}}{{with $d.Fiche.Sheet.Issued}}<p class="flash error">Fiche de restauration à réimprimer : celle remise le {{datetime .At}} ne décrit plus le poste.</p>{{end}}<p><a class="button ghost" href="/buckets/{{$d.Name}}/poste/importer">Importer d'abord la configuration du poste</a></p>
   <p class="hint">La fiche décrit la configuration du poste enregistrée dans la console : sans elle, pas de fiche.</p>
   {{else if $d.Fiche.Blocked}}<p class="flash error">{{$d.Fiche.Blocked}}</p>
-  {{else}}<div class="actions">
+  {{with $d.Fiche.Sheet.Issued}}<p class="flash error">Fiche de restauration à réimprimer : celle remise le {{datetime .At}} ne décrit plus le poste.</p>{{end}}
+  {{else}}{{with $d.Fiche.Sheet}}{{if .Stale}}<p class="flash error">Fiche de restauration à réimprimer : la configuration, les réglages du bucket, les clés ou les champs ont changé depuis celle remise le {{datetime .Issued.At}} ({{.Issued.How}}).</p>
+  {{else if .Issued}}<p class="ok">Fiche à jour : remise le {{datetime .Issued.At}} ({{.Issued.How}}, {{if eq .Issued.Lang "en"}}en anglais{{else}}en français{{end}}).</p>
+  {{else}}<p class="muted">Fiche jamais imprimée ni téléchargée.</p>{{end}}{{end}}
+  {{if $d.Fiche.Encrypted}}{{with $d.Fiche.Custody}}{{if .Stale}}<p class="flash error">Consigne de garde des clés à remettre au client : destinataires age ou gpg, détenteurs ou lieux changés depuis celle remise le {{datetime .Issued.At}}.</p>
+  {{else if .Issued}}<p class="ok">Consigne à jour : remise le {{datetime .Issued.At}} ({{.Issued.How}}).</p>
+  {{else}}<p class="muted">Consigne de garde des clés jamais remise.</p>{{end}}{{end}}{{end}}
+  <div class="actions">
     <a class="button" href="/buckets/{{$d.Name}}/fiche">Fiche de restauration</a>
     <a class="button ghost" href="/buckets/{{$d.Name}}/fiche?langue=en">en anglais</a>
+    <a class="button ghost" href="/buckets/{{$d.Name}}/fiche.pdf" hx-boost="false" download>PDF</a>
     <a class="button ghost" href="/buckets/{{$d.Name}}/fiche.md" hx-boost="false" download>Markdown</a>
-    {{if $d.Fiche.Encrypted}}<a class="button ghost" href="/buckets/{{$d.Name}}/consigne">Consigne de garde des clés</a>{{end}}
+    {{if $d.Fiche.Encrypted}}<a class="button ghost" href="/buckets/{{$d.Name}}/consigne">Consigne de garde des clés</a>
+    <a class="button ghost" href="/buckets/{{$d.Name}}/consigne.pdf" hx-boost="false" download>Consigne en PDF</a>{{end}}
     {{range $d.Fiche.Witnesses}}<a class="button ghost" href="/buckets/{{$d.Name}}/consigne/temoin/{{.Number}}" hx-boost="false" download title="{{.Value}}">Fichier témoin{{if gt (len $d.Fiche.Witnesses) 1}} n° {{.Number}}{{end}}</a>{{end}}
   </div>
   <p class="hint">Où sont les sauvegardes, comment elles sont rangées, quelles commandes lancer : à imprimer et ranger hors du poste. Aucun secret : il faut en plus une clé du poste{{if $d.Fiche.Encrypted}} et la clé privée du client{{end}}.{{if $d.Fiche.Encrypted}} La consigne et ses fichiers témoins (chiffrés pour chaque clé age publique) sont à remettre au client.{{end}}</p>
   {{end}}
   <details{{if $d.Fiche.Notes.Empty}} open{{end}}>
     <summary>Champs de la fiche {{if not $d.Fiche.Notes.UpdatedAt.IsZero}}<span class="hint">(modifiés le {{datetime $d.Fiche.Notes.UpdatedAt}})</span>{{end}}</summary>
-    <form method="post" action="/buckets/{{$d.Name}}/fiche/champs" autocomplete="off" class="narrow">
+    <form method="post" action="/buckets/{{$d.Name}}/fiche/champs" autocomplete="off" class="narrow" hx-boost="false">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label>Contact chez le client (nom)<input name="contact_name" value="{{$d.Fiche.Notes.ContactName}}" maxlength="200"></label>
       <label>Téléphone du contact<input name="contact_phone" value="{{$d.Fiche.Notes.ContactPhone}}" maxlength="60"></label>

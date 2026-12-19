@@ -40,4 +40,17 @@
   </table>
   <p class="hint">Coût estimé selon la formule de Wasabi : chaque jour, max(stockage actif du compte, 1 To) + stockage supprimé encore facturé, moyenne des {{$d.Days}} dernier(s) jour(s) connus × {{money $d.Pricing.PerTB $cur}} par To (1 To = 1024 Go). La facture fait foi.</p>
 </section>
+
+<section>
+  <h2 id="fiches">Fiches de restauration</h2>
+  <table>
+    <thead><tr><th>Client</th><th class="num">Postes</th><th>État des fiches</th><th>Toutes les fiches</th></tr></thead>
+    <tbody>{{range $d.Sheets}}
+      <tr><td>{{.Code}}</td><td class="num">{{.Postes}}</td>
+        <td>{{if .Stale}}<span class="badge sev-moyenne">{{.Stale}} à réimprimer</span> {{end}}{{if .Never}}<span class="muted">{{.Never}} jamais imprimée(s)</span> {{end}}{{if .Blocked}}<span class="muted">{{.Blocked}} refusée(s) : configuration à importer ou corriger</span>{{end}}{{if not (or .Stale .Never .Blocked)}}<span class="badge ok">à jour</span>{{end}}</td>
+        <td>{{if lt .Blocked .Postes}}<div class="actions"><a class="button small ghost" href="/clients/{{.Code}}/fiches.pdf" hx-boost="false" download>PDF</a> <a class="button small ghost" href="/clients/{{.Code}}/fiches.pdf?langue=en" hx-boost="false" download>PDF en anglais</a></div>{{else}}<span class="muted">aucune fiche possible</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  <p class="hint">Un seul PDF par client, une fiche par poste, à ranger dans le classeur papier. Le téléchargement note chaque fiche comme remise : une fiche dont la configuration, les réglages du bucket, les clés ou les champs changent ensuite passe « à réimprimer ».</p>
+</section>
 {{end}}

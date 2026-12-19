@@ -9,11 +9,16 @@
 {{else}}<p><a class="button" href="/buckets/{{$p.Bucket.Name}}/poste">Ouvrir la configuration du poste</a></p>{{end}}
 {{else}}
 <div class="actions sheet-actions">
-  <button type="button" class="print">Imprimer ou enregistrer en PDF</button>
+  <form method="post" action="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}/imprimee" class="print-mark">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="langue" value="{{$p.Lang}}"><input type="hidden" name="empreinte" value="{{$p.Doc.Fingerprint}}">
+    <button type="button" class="print">Imprimer</button>
+  </form>
+  <a class="button ghost" href="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}.pdf?langue={{$p.Lang}}" hx-boost="false" download>Télécharger en PDF</a>
   <a class="button ghost" href="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}.md?langue={{$p.Lang}}" hx-boost="false" download>Télécharger en Markdown</a>
   <a class="button ghost" href="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}?langue={{$p.Other}}">Version en {{$p.Other.Label}}</a>
 </div>
-<p class="hint">Mise en page pour l'impression (Ctrl+P, ou « Enregistrer au format PDF »). L'affichage est noté au journal d'audit avec l'empreinte de ce qui est décrit.</p>
+<p class="flash error print-status" role="status" hidden></p>
+<p class="hint">Mise en page pour l'impression. « Imprimer » et les téléchargements notent la remise au journal d'audit avec l'empreinte de ce qui est décrit : si cela change ensuite, la page du bucket et la vue d'ensemble signalent la fiche « à réimprimer ».</p>
 {{end}}
 </div>
 {{if not $p.Blocked}}{{with $p.Doc}}

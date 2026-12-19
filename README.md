@@ -15,7 +15,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
-| EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF généré et alerte « à réimprimer » au lot suivant | **lot 1 fait** |
+| EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -589,9 +589,17 @@ un retrait ne s'annule pas depuis la console.
 Pour qu'un technicien qui n'a jamais vu le poste puisse restaurer ses données, la page du
 bucket propose une **fiche de restauration** : où sont les sauvegardes, comment elles sont
 rangées, quelles commandes lancer et dans quel ordre, ce qu'il faut avoir sous la main. Elle
-s'imprime depuis le navigateur (mise en page d'impression, « Enregistrer au format PDF ») ou se
-télécharge en **Markdown** pour la documentation du client, en **français** ou en **anglais**
-(mêmes commandes). À ranger hors du poste.
+s'imprime depuis le navigateur (bouton *Imprimer* de la page) ou se télécharge en **PDF** (A4,
+pour le classeur) ou en **Markdown** (pour la documentation du client), en **français** ou en
+**anglais** (mêmes commandes). À ranger hors du poste. La vue d'ensemble propose, par client,
+**toutes les fiches** en un seul PDF : une page de garde (postes, empreintes, postes sans fiche
+et pourquoi), puis une fiche par poste.
+
+**PDF.** Écrit par la console elle-même (`internal/pdf`), sans bibliothèque ajoutée : polices
+standard des lecteurs PDF (Helvetica, Courier), rien d'embarqué, texte en codage WinAnsi
+(français et anglais ; une flèche devient `->`). Même contenu que la page et le Markdown ; une
+commande trop longue continue à la ligne suivante, en retrait, sans rien perdre. Chaque page
+porte le titre, l'empreinte courte et son numéro.
 
 **Contenu**, dans l'ordre d'une intervention : en-tête (client, poste, système, date, empreinte
 de ce qui est décrit), avant de commencer (ce qu'il faut en plus de la fiche, que faire si la
@@ -635,8 +643,8 @@ mot de passe de paquet, URL de ping) est refusé.
 clés du poste, les clés publiques, les noms des références `credential:<nom>`, les dossiers et
 préfixes ; jamais une clé secrète, un mot de passe de paquet, une clé privée, la valeur d'un
 secret du coffre ni l'URL de ping. Restaurer demande toujours, en plus, une clé du poste et, pour
-les données chiffrées, la clé privée du client. Les tests cherchent dans le HTML et le Markdown
-générés les secrets connus de la console et du paquet.
+les données chiffrées, la clé privée du client. Les tests cherchent dans le HTML, le PDF et le
+Markdown générés les secrets connus de la console et du paquet.
 
 **Sans lecture du bucket.** La fiche se fait hors ligne, à partir de la configuration du poste en
 base (décodée par `pkg/config` de kura-agent), des réglages du bucket au dernier relevé et des
@@ -649,15 +657,25 @@ configuration connue sur le poste diffère de celle de la console, ou est inconn
 un bandeau : importer la configuration avant d'imprimer. Même chose pour des réglages jamais
 relevés.
 
-**Journal.** Chaque affichage pour impression et chaque téléchargement (Markdown, fichier
-témoin) note au journal d'audit la langue et l'empreinte de la configuration, des réglages, des
-clés et des champs décrits ; la même empreinte est imprimée dans l'en-tête et en entier en pied
-de page.
+**Journal.** Chaque affichage, impression et téléchargement (PDF, Markdown, recueil du client,
+fichier témoin) note au journal d'audit la langue et l'empreinte de la configuration, des
+réglages, des clés et des champs décrits ; la même empreinte est imprimée dans l'en-tête et en
+entier en pied de page.
 
-**Limites (lot 1).** Postes Windows et Linux, les deux systèmes que la console sait préparer
-(macOS viendra avec les postes macOS). Le PDF généré par la console, le recueil de toutes les
-fiches d'un client et l'alerte « fiche à réimprimer » sur la page du poste et la vue d'ensemble
-font partie du lot 2.
+**À réimprimer.** L'impression (bouton *Imprimer*) et les téléchargements PDF et Markdown notent
+aussi la fiche comme **remise**, avec son empreinte. Si la configuration du poste, les réglages
+du bucket, les clés du poste ou les champs changent ensuite, la page du bucket affiche « Fiche
+de restauration à réimprimer » et la vue d'ensemble le signale (alerte moyenne, et compte par
+client). La consigne a sa propre empreinte : clés publiques age et gpg de la configuration,
+détenteurs et lieux des copies ; un nouveau destinataire la fait passer « à remettre au client »,
+un job ajouté non. Une fiche jamais remise n'est pas une alerte (« jamais imprimée » sur la page
+du bucket). Le bouton *Imprimer* envoie l'empreinte de la page : si elle a changé depuis son
+affichage, l'impression n'est pas notée et la page demande d'être rechargée. Imprimer avec
+Ctrl+P sans le bouton n'est pas noté.
+
+**Limites.** Postes Windows et Linux, les deux systèmes que la console sait préparer (macOS
+viendra avec les postes macOS). Le lien vers le dernier certificat de PRA attend EVO-22 : la
+fiche dit « aucun test enregistré ».
 
 ## Sécurité
 
@@ -727,7 +745,8 @@ Arborescence :
 | `internal/jobs` | relevés (réglages, usage), actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | configuration du poste : modèle, vérification (code de l'agent et règles de la console) |
 | `internal/kit` | kit d'installation (Windows, Ubuntu, Debian) : kura-agent et CLI AWS en cache, zip |
-| `internal/fiche` | fiche de restauration et consigne de garde des clés (contenu, Markdown, fichiers témoins age), vérification des champs libres |
+| `internal/fiche` | fiche de restauration et consigne de garde des clés (contenu, Markdown, PDF, recueil par client, fichiers témoins age), vérification des champs libres |
+| `internal/pdf` | écriture de PDF simples (A4, polices standard, texte WinAnsi), sans dépendance |
 | `internal/web` | serveur local, sessions, pages (htmx, Chart.js embarqués) |
 
 ## Licences tierces

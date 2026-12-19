@@ -406,3 +406,30 @@ func TestMarkdownEscapes(t *testing.T) {
 		t.Errorf("Markdown :\n%s", md)
 	}
 }
+
+// TestConsigneFingerprint : la consigne passe « à remettre » quand un destinataire age
+// ou gpg change, ou ses détenteurs ; pas pour un job ou un réglage du bucket.
+func TestConsigneFingerprint(t *testing.T) {
+	b := store.Bucket{Name: "acme-srv01", Region: "eu-central-1", ClientCode: "acme", Poste: "SRV01", Platform: store.PlatformWindows}
+	first := newAgeKey(t).Recipient().String()
+	text := windowsConfig(b, first)
+	in := input(t, store.PlatformWindows, text)
+	base := ConsigneFingerprint(in)
+	if d, err := Consigne(in); err != nil || d.Fingerprint != base {
+		t.Fatalf("empreinte de la consigne : %v", err)
+	}
+	same := input(t, store.PlatformWindows, strings.Replace(text, "  - id: profil\n", "  - id: autre\n    source: \"D:/Autre\"\n    destination: AUTRE\n  - id: profil\n", 1))
+	same.Settings = nil
+	if ConsigneFingerprint(same) != base {
+		t.Error("empreinte changée par un job ou les réglages")
+	}
+	other := input(t, store.PlatformWindows, windowsConfig(b, newAgeKey(t).Recipient().String()))
+	if ConsigneFingerprint(other) == base {
+		t.Error("nouveau destinataire age : empreinte inchangée")
+	}
+	moved := in
+	moved.Notes.KeyLocations = "ailleurs"
+	if ConsigneFingerprint(moved) == base {
+		t.Error("lieux des copies : empreinte inchangée")
+	}
+}
