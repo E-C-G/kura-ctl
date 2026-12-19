@@ -285,11 +285,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 			s.Log.Warn("actualisation", "err", err)
 		}
 	}()
-	back := r.PostFormValue("back")
-	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") {
-		back = "/"
-	}
-	redirect(w, r, back)
+	redirect(w, r, localPath(r.PostFormValue("back")))
 }
 
 // --- buckets -------------------------------------------------------------------------
@@ -592,4 +588,16 @@ func (s *Server) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.Audit(ctx, "changement du mot de passe maître", "console", store.ResultOK, "")
 	s.flash(r, "Mot de passe maître changé.")
 	redirect(w, r, "/settings")
+}
+
+// localPath garde back s'il désigne une page de la console, sinon « / ». Les navigateurs
+// lisent « \ » comme « / » : « /\exemple.com » mènerait hors de la console, comme
+// « //exemple.com ». Les caractères de contrôle, que les navigateurs retirent, sont
+// refusés aussi.
+func localPath(back string) string {
+	if !strings.HasPrefix(back, "/") || len(back) > 1 && (back[1] == '/' || back[1] == '\\') ||
+		strings.ContainsFunc(back, func(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }) {
+		return "/"
+	}
+	return back
 }
