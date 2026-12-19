@@ -1,0 +1,39 @@
+{{define "content"}}{{$p := .Data}}
+<div class="noprint">
+<p><a href="/buckets/{{$p.Bucket.Name}}#fiche">← {{$p.Bucket.Name}}</a></p>
+{{if $p.Blocked}}
+<h1>{{if eq $p.Kind "consigne"}}Consigne de garde des clés{{else}}Fiche de restauration{{end}} <span class="muted">· {{$p.Bucket.Name}}</span></h1>
+<p class="flash error">Fiche refusée : {{$p.Blocked}}</p>
+{{if $p.NoCfg}}<p class="hint">La fiche décrit la configuration du poste enregistrée dans la console. Poste installé avant l'import des configurations : relever celle du poste et l'importer, puis revenir ici.</p>
+<p><a class="button" href="/buckets/{{$p.Bucket.Name}}/poste/importer">Importer d'abord la configuration du poste</a></p>
+{{else}}<p><a class="button" href="/buckets/{{$p.Bucket.Name}}/poste">Ouvrir la configuration du poste</a></p>{{end}}
+{{else}}
+<div class="actions sheet-actions">
+  <button type="button" class="print">Imprimer ou enregistrer en PDF</button>
+  <a class="button ghost" href="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}.md?langue={{$p.Lang}}" hx-boost="false" download>Télécharger en Markdown</a>
+  <a class="button ghost" href="/buckets/{{$p.Bucket.Name}}/{{$p.Kind}}?langue={{$p.Other}}">Version en {{$p.Other.Label}}</a>
+</div>
+<p class="hint">Mise en page pour l'impression (Ctrl+P, ou « Enregistrer au format PDF »). L'affichage est noté au journal d'audit avec l'empreinte de ce qui est décrit.</p>
+{{end}}
+</div>
+{{if not $p.Blocked}}{{with $p.Doc}}
+<article class="sheet" lang="{{.Lang}}">
+  <h1>{{.Title}}</h1>
+  <p class="sheet-sub">{{.Subtitle}}</p>
+  {{range .Banners}}<p class="flash error sheet-banner">{{.}}</p>{{end}}
+  <table class="kv sheet-meta">{{range .Meta}}<tr><th>{{.Label}}</th><td>{{.Value}}</td></tr>{{end}}</table>
+  {{range .Sections}}<section class="sheet-section" id="{{.ID}}">
+  <h2>{{.Title}}</h2>
+  {{range .Blocks}}{{if eq .Kind "p"}}<p>{{.Text}}</p>
+  {{else if eq .Kind "warn"}}<p class="flash sheet-warn">{{.Text}}</p>
+  {{else if eq .Kind "list"}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>
+  {{else if eq .Kind "steps"}}<ol>{{range .Items}}<li>{{.}}</li>{{end}}</ol>
+  {{else if eq .Kind "table"}}<table>{{if .HasHead}}<thead><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr></thead>{{end}}<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>
+  {{else if eq .Kind "code"}}{{with .Text}}<p class="sheet-code-title">{{.}}</p>{{end}}<pre class="doc sheet-cmd">{{range $i, $l := .Lines}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>
+  {{end}}{{end}}
+  </section>{{end}}
+  <p class="hint sheet-footer">{{.Footer}}</p>
+</article>
+{{end}}{{end}}
+{{end}}

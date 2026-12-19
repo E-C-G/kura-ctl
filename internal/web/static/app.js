@@ -54,3 +54,9 @@
   document.addEventListener("DOMContentLoaded", function () { scan(); });
   document.addEventListener("htmx:load", function (e) { scan(e.target); });
 })();
+
+// Fiche de restauration : bouton « Imprimer » (aucun script en ligne).
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("button.print");
+  if (b) { e.preventDefault(); window.print(); }
+});

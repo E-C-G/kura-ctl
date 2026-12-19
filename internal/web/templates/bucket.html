@@ -65,6 +65,34 @@
     {{else}}<span class="badge ok">prête</span> enregistrée le {{datetime $d.PosteCfg.UpdatedAt}} · {{$d.Platform.Label}} · {{len $d.PosteCfg.Checked.Config.Jobs}} job(s) · <a href="/buckets/{{$d.Name}}/poste">voir ou modifier</a>{{end}}
     {{if $d.PosteCfg.Saved}}{{if $d.PosteCfg.Sync.Pending}} · <span class="badge sev-moyenne">à appliquer sur le poste</span>{{else if not $d.PosteCfg.Sync.Known}} · <span class="muted">version du poste inconnue</span>{{end}} · <a href="/buckets/{{$d.Name}}/poste/importer">importer depuis le poste</a>{{else}} · <a href="/buckets/{{$d.Name}}/poste/importer">ou l'importer depuis le poste</a>{{end}}</p>
 
+  <h2 id="fiche">Fiche de restauration</h2>
+  {{if $d.Fiche.NoConfig}}<p><a class="button ghost" href="/buckets/{{$d.Name}}/poste/importer">Importer d'abord la configuration du poste</a></p>
+  <p class="hint">La fiche décrit la configuration du poste enregistrée dans la console : sans elle, pas de fiche.</p>
+  {{else if $d.Fiche.Blocked}}<p class="flash error">{{$d.Fiche.Blocked}}</p>
+  {{else}}<div class="actions">
+    <a class="button" href="/buckets/{{$d.Name}}/fiche">Fiche de restauration</a>
+    <a class="button ghost" href="/buckets/{{$d.Name}}/fiche?langue=en">en anglais</a>
+    <a class="button ghost" href="/buckets/{{$d.Name}}/fiche.md" hx-boost="false" download>Markdown</a>
+    {{if $d.Fiche.Encrypted}}<a class="button ghost" href="/buckets/{{$d.Name}}/consigne">Consigne de garde des clés</a>{{end}}
+    {{range $d.Fiche.Witnesses}}<a class="button ghost" href="/buckets/{{$d.Name}}/consigne/temoin/{{.Number}}" hx-boost="false" download title="{{.Value}}">Fichier témoin{{if gt (len $d.Fiche.Witnesses) 1}} n° {{.Number}}{{end}}</a>{{end}}
+  </div>
+  <p class="hint">Où sont les sauvegardes, comment elles sont rangées, quelles commandes lancer : à imprimer et ranger hors du poste. Aucun secret : il faut en plus une clé du poste{{if $d.Fiche.Encrypted}} et la clé privée du client{{end}}.{{if $d.Fiche.Encrypted}} La consigne et ses fichiers témoins (chiffrés pour chaque clé age publique) sont à remettre au client.{{end}}</p>
+  {{end}}
+  <details{{if $d.Fiche.Notes.Empty}} open{{end}}>
+    <summary>Champs de la fiche {{if not $d.Fiche.Notes.UpdatedAt.IsZero}}<span class="hint">(modifiés le {{datetime $d.Fiche.Notes.UpdatedAt}})</span>{{end}}</summary>
+    <form method="post" action="/buckets/{{$d.Name}}/fiche/champs" autocomplete="off" class="narrow">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Contact chez le client (nom)<input name="contact_name" value="{{$d.Fiche.Notes.ContactName}}" maxlength="200"></label>
+      <label>Téléphone du contact<input name="contact_phone" value="{{$d.Fiche.Notes.ContactPhone}}" maxlength="60"></label>
+      <label>Détenteurs des clés privées age ou gpg<input name="key_holders" value="{{$d.Fiche.Notes.KeyHolders}}" maxlength="400"></label>
+      <label>Où ils disent les garder<textarea class="note" name="key_locations" maxlength="2000">{{$d.Fiche.Notes.KeyLocations}}</textarea></label>
+      <label>Remarques de restauration (ordre de reprise, logiciel à réinstaller avant de remonter une base)<textarea class="note" name="restore_notes" maxlength="2000">{{$d.Fiche.Notes.RestoreNotes}}</textarea></label>
+      <p class="hint">Imprimés sur la fiche : jamais de secret (clé, mot de passe, clé privée), refusé s'il en a l'air. Le contact de l'éditeur se règle dans <a href="/settings">Réglages</a>.</p>
+      <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
+      <button class="ghost">Enregistrer les champs</button>
+    </form>
+  </details>
+
   <h2 id="cles">Clés du poste</h2>
   {{with $d.Keys.Error}}<p class="flash error">{{.}}</p>{{end}}
   {{if $d.Keys.Keys}}

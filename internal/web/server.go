@@ -260,6 +260,13 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("GET /buckets/{name}/poste/config.yaml", s.posteDownload)
 	app.HandleFunc("POST /buckets/{name}/poste/appliquee", s.posteApplied)
 	app.HandleFunc("GET /buckets/{name}/kit/{token}", s.downloadKit)
+	app.HandleFunc("GET /buckets/{name}/fiche", s.fichePageHandler("fiche"))
+	app.HandleFunc("GET /buckets/{name}/fiche.md", s.ficheMarkdown("fiche"))
+	app.HandleFunc("POST /buckets/{name}/fiche/champs", s.ficheNotesSubmit)
+	app.HandleFunc("GET /buckets/{name}/consigne", s.fichePageHandler("consigne"))
+	app.HandleFunc("GET /buckets/{name}/consigne.md", s.ficheMarkdown("consigne"))
+	app.HandleFunc("GET /buckets/{name}/consigne/temoin/{n}", s.ficheWitness)
+	app.HandleFunc("POST /settings/fiche", s.editorSubmit)
 	mux.Handle("/", s.requireSession(app))
 	return s.guard(mux), nil
 }

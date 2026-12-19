@@ -7,6 +7,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	filippo.io/age v1.4.0
 	github.com/E-C-G/kura-agent v0.23.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/service/iam v1.71.0
@@ -18,7 +19,6 @@ require (
 )
 
 require (
-	filippo.io/age v1.4.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 // indirect

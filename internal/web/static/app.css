@@ -73,3 +73,28 @@ pre.flash.error { white-space: pre-wrap; }
 pre.diff { white-space: pre; max-height: 520px; }
 pre.diff .diff-add { color: var(--ok); }
 pre.diff .diff-del { color: var(--crit); }
+/* Fiche de restauration et consigne de garde des clés (EVO-07) : page à imprimer. */
+.sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; }
+.sheet h2 { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.sheet table { margin: 8px 0; }
+.sheet-sub { color: var(--muted); }
+.sheet-meta { max-width: 720px; }
+.sheet-warn { border-color: var(--high); }
+.sheet-code-title { margin: 10px 0 2px; font-weight: 600; font-size: 14px; }
+pre.sheet-cmd { max-height: none; white-space: pre-wrap; word-break: break-all; }
+.sheet-actions { margin-bottom: 8px; }
+.sheet-footer { word-break: break-all; }
+textarea.note { display: block; width: 100%; min-height: 70px; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+@media print {
+  :root { --bg: #fff; --panel: #fff; --text: #000; --muted: #333; --line: #999; }
+  body { background: #fff; color: #000; font-size: 11pt; }
+  .top, footer, .noprint, .flash.ok { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .sheet { border: 0; padding: 0; }
+  .sheet-section { break-inside: auto; }
+  .sheet h2 { break-after: avoid; }
+  .sheet table, pre.sheet-cmd, .sheet-code-title { break-inside: avoid; }
+  pre.sheet-cmd { border: 1px solid #999; font-size: 9pt; }
+  #ou { break-before: page; }
+  a { color: #000; }
+}

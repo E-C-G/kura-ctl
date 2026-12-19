@@ -33,6 +33,14 @@
 </form>
 </section>
 <section class="narrow">
+<h2>Fiches de restauration</h2>
+<form method="post" action="/settings/fiche" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Contact de l'éditeur, imprimé sur chaque fiche (nom, téléphone, e-mail)<textarea class="note" name="editor" maxlength="2000">{{.Data.Editor}}</textarea></label>
+  <button>Enregistrer</button>
+</form>
+</section>
+<section class="narrow">
 <h2>Mot de passe maître</h2>
 <form method="post" action="/settings/password" hx-boost="false" autocomplete="off">
   <input type="hidden" name="csrf" value="{{.CSRF}}">

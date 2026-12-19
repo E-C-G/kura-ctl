@@ -113,6 +113,30 @@ const f = process.argv[2];
     const lzip = fs.readFileSync(f + '-ubuntu.zip').toString('latin1');
     console.log('23. kit Ubuntu téléchargé', ldl.suggestedFilename(), lzip.includes('kura-agent_0.7.0_amd64.deb'), lzip.includes('awscli-exe-linux-x86_64.zip.sig'), !lzip.includes('AWSCLIV2.msi'));
 
+    // EVO-07 : fiche de restauration (page imprimable, Markdown, champs du poste).
+    await page.goto(base + 'buckets/acme-srv01');
+    await page.fill('form[action$="/fiche/champs"] input[name=key_holders]', 'AGE-SECRET-KEY-1QQQQ');
+    await page.fill('form[action$="/fiche/champs"] input[name=confirm]', 'acme-srv01');
+    await Promise.all([page.waitForNavigation(), page.click('text=Enregistrer les champs')]);
+    console.log('24. champ secret refusé', (await page.textContent('body')).includes("Rien n'a été enregistré"));
+    await page.fill('form[action$="/fiche/champs"] input[name=contact_name]', 'Alice Martin');
+    await page.fill('form[action$="/fiche/champs"] input[name=key_holders]', '');
+    await page.fill('form[action$="/fiche/champs"] input[name=confirm]', 'acme-srv01');
+    await Promise.all([page.waitForNavigation(), page.click('text=Enregistrer les champs')]);
+    console.log('25. champs enregistrés', (await page.textContent('body')).includes('Champs de la fiche enregistrés'));
+    await Promise.all([page.waitForNavigation(), page.click('a.button:text-is("Fiche de restauration")')]);
+    const fbody = await page.textContent('article.sheet');
+    console.log('26. fiche', fbody.includes('Fiche de restauration · SRV01'), fbody.includes('sudo kura-agent restore'), fbody.includes('Alice Martin'));
+    await page.emulateMedia({ media: 'print' });
+    console.log('27. impression sans menu', !(await page.isVisible('header.top')), !(await page.isVisible('.sheet-actions')));
+    await page.screenshot({ path: f + '-fiche.png', fullPage: true });
+    await page.emulateMedia({ media: 'screen' });
+    const [mdl] = await Promise.all([page.waitForEvent('download'), page.click('text=Télécharger en Markdown')]);
+    await mdl.saveAs(f + '.md');
+    console.log('28. Markdown', mdl.suggestedFilename(), fs.readFileSync(f + '.md', 'utf8').startsWith('# Fiche de restauration'));
+    await Promise.all([page.waitForNavigation(), page.click('text=Version en anglais')]);
+    console.log('29. fiche anglaise', (await page.textContent('article.sheet')).includes('Restore sheet'));
+
     // Lot 4 : création d'un bucket depuis le modèle.
     await page.goto(base + 'buckets');
     await page.fill('form.create input[name=client_code]', 'acme');
@@ -120,7 +144,7 @@ const f = process.argv[2];
     await page.selectOption('form.create select[name=region]', 'eu-central-2');
     await Promise.all([page.waitForNavigation(), page.click('text=Créer le bucket')]);
     const cbody = await page.textContent('body');
-    console.log('24. bucket créé', page.url().endsWith('/buckets/kura-acme-portable-02'), cbody.includes('relecture conforme'));
+    console.log('30. bucket créé', page.url().endsWith('/buckets/kura-acme-portable-02'), cbody.includes('relecture conforme'));
     await page.screenshot({ path: f + '-creation.png', fullPage: true });
   } catch (e) {
     console.log('ÉCHEC', e.message, page.url());

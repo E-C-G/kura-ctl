@@ -426,6 +426,7 @@ type bucketData struct {
 	Pricing  jobs.Pricing
 	Keys     keysView
 	PosteCfg posteView
+	Fiche    ficheView
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
 	Missing  bool            // le dernier relevé ou la dernière collecte n'ont pas trouvé le bucket
 }
@@ -453,6 +454,7 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 	d.Keys = s.keysFor(ctx, s.current(), d.Bucket)
 	d.PosteCfg = s.posteFor(ctx, d.Bucket)
 	d.Missing = missingAtWasabi(d.Bucket)
+	d.Fiche = s.ficheFor(ctx, d.Bucket)
 	d.Fixes = map[string]bool{}
 	for _, dev := range d.Deviations {
 		for what, codes := range fixedCodes {
@@ -531,11 +533,13 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 
 type settingsView struct {
 	jobs.Pricing
-	Admin adminSettings
+	Admin  adminSettings
+	Editor string // contact de l'éditeur, imprimé sur les fiches de restauration
 }
 
 func (s *Server) settingsData(ctx context.Context) settingsView {
-	return settingsView{Pricing: s.pricing(ctx), Admin: s.adminSettings(ctx)}
+	editor, _ := s.Store.Setting(ctx, setEditor, "")
+	return settingsView{Pricing: s.pricing(ctx), Admin: s.adminSettings(ctx), Editor: editor}
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {

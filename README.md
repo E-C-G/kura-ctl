@@ -15,6 +15,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
 | 6 « Configuration modifiée sur le poste » | import de la configuration installée sur le poste (différences, confirmation, journal), version du poste suivie, `config apply --expect-sha256` pour y renvoyer une modification | **fait** |
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
+| EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF généré et alerte « à réimprimer » au lot suivant | **lot 1 fait** |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -583,6 +584,81 @@ supprimées depuis moins de 90 jours (la facture Wasabi fait foi) ; un bucket re
 sous le même nom ne peut pas être importé (son usage se mêlerait à l'historique de l'ancien) ;
 un retrait ne s'annule pas depuis la console.
 
+## Fiche de restauration (EVO-07)
+
+Pour qu'un technicien qui n'a jamais vu le poste puisse restaurer ses données, la page du
+bucket propose une **fiche de restauration** : où sont les sauvegardes, comment elles sont
+rangées, quelles commandes lancer et dans quel ordre, ce qu'il faut avoir sous la main. Elle
+s'imprime depuis le navigateur (mise en page d'impression, « Enregistrer au format PDF ») ou se
+télécharge en **Markdown** pour la documentation du client, en **français** ou en **anglais**
+(mêmes commandes). À ranger hors du poste.
+
+**Contenu**, dans l'ordre d'une intervention : en-tête (client, poste, système, date, empreinte
+de ce qui est décrit), avant de commencer (ce qu'il faut en plus de la fiche, que faire si la
+console elle-même est perdue), où sont les sauvegardes (région, point d'accès, bucket, compte
+Wasabi s'il est connu), ce qui est gardé et combien de temps (versioning, rétention des
+anciennes versions, Object Lock au dernier relevé), plan du bucket (un job par ligne : dossier,
+préfixe, exclusions, fréquence), préparations et fichiers qu'elles déposent, ce qu'il faut avoir
+(clés du poste, clés publiques du chiffrement, détenteurs des clés privées), procédures,
+remarques, contacts, dernier test (« aucun test enregistré » tant que le certificat de PRA
+n'existe pas).
+
+**Procédures**, avec les vrais chemins, préfixes et bucket du poste, et les commandes de son
+système (Windows : `"C:\Program Files\Kura\kura-agent.exe"` en console d'administration ;
+Linux : `sudo kura-agent`) : retrouver un fichier ou un dossier (`restore --versions`, `--list --at`,
+`--to`), revenir à l'état d'une date après un rançongiciel (`restore --all --at … --to`, jamais
+`--in-place` sur un poste non nettoyé), poste perdu ou remplacé (`config.yaml` et paquet « clé
+seule » de la console, `kura-agent import --config … --no-test`, `restore --all --config …`, droits
+avec `icacls` ou `chown`, sauvegarde réinstallée seulement ensuite), et seulement si la
+configuration en a : remonter une base exportée (`pg_restore`, `mysql`, `RESTORE DATABASE`),
+recharger un volume Docker, déchiffrer un fichier (`age -d`, `gpg -d`). Chaque commande
+`kura-agent` de la fiche est rejouée par les tests contre l'analyseur d'options de la série de
+kura-agent importée par la console.
+
+**Consigne de garde des clés privées.** Pour un poste qui chiffre avec age ou gpg, une consigne
+à remettre au client : clés publiques de la configuration, recommandations (deux copies sur deux
+supports en deux lieux, jamais sur le poste ni dans le bucket ni chez l'éditeur, deux détenteurs
+nommés, contrôle annuel, perte d'une clé, départ d'un détenteur), accusé de réception à signer.
+Avec elle, un **fichier témoin** par clé age (`kura-temoin.age`), chiffré par la console avec la
+bibliothèque age de kura-agent pour cette seule clé publique ; il ne contient qu'une phrase fixe.
+S'il s'ouvre (`age -d -i identite.txt kura-temoin.age`), la copie de la clé privée est bonne.
+Pour une clé gpg, le contrôle est une signature (`gpg --clearsign --local-user <empreinte>`).
+
+**Champs complémentaires**, sur la page du bucket (nom du bucket à retaper, ligne d'audit avec
+les champs changés) : contact chez le client, détenteurs des clés privées et où ils disent les
+garder, remarques de restauration. Le contact de l'éditeur se règle dans *Réglages*. Un texte
+qui ressemble à un secret (clé Wasabi, `AGE-SECRET-KEY-`, bloc de clé privée, mot de passe,
+mot de passe de paquet, URL de ping) est refusé.
+
+**Sécurité.** La fiche sera imprimée, rangée, parfois perdue : elle aide à restaurer sans donner
+à elle seule l'accès aux données. Elle contient le bucket, la région, les identifiants d'accès des
+clés du poste, les clés publiques, les noms des références `credential:<nom>`, les dossiers et
+préfixes ; jamais une clé secrète, un mot de passe de paquet, une clé privée, la valeur d'un
+secret du coffre ni l'URL de ping. Restaurer demande toujours, en plus, une clé du poste et, pour
+les données chiffrées, la clé privée du client. Les tests cherchent dans le HTML et le Markdown
+générés les secrets connus de la console et du paquet.
+
+**Sans lecture du bucket.** La fiche se fait hors ligne, à partir de la configuration du poste en
+base (décodée par `pkg/config` de kura-agent), des réglages du bucket au dernier relevé et des
+clés du poste : rien n'est lu ni écrit chez Wasabi ni sur le poste, aucune nouvelle action dans
+les stratégies. Elle décrit ce qui est **prévu**, pas ce qui est réellement dans le bucket.
+
+**Fiche refusée ou à vérifier.** Un poste sans configuration dans la console (installé avant le
+lot 6) n'a pas de fiche : le bouton devient *Importer d'abord la configuration du poste*. Si la
+configuration connue sur le poste diffère de celle de la console, ou est inconnue, la fiche porte
+un bandeau : importer la configuration avant d'imprimer. Même chose pour des réglages jamais
+relevés.
+
+**Journal.** Chaque affichage pour impression et chaque téléchargement (Markdown, fichier
+témoin) note au journal d'audit la langue et l'empreinte de la configuration, des réglages, des
+clés et des champs décrits ; la même empreinte est imprimée dans l'en-tête et en entier en pied
+de page.
+
+**Limites (lot 1).** Postes Windows et Linux, les deux systèmes que la console sait préparer
+(macOS viendra avec les postes macOS). Le PDF généré par la console, le recueil de toutes les
+fiches d'un client et l'alerte « fiche à réimprimer » sur la page du poste et la vue d'ensemble
+font partie du lot 2.
+
 ## Sécurité
 
 - **Écoute locale uniquement** (`127.0.0.1`) et contrôle de l'en-tête `Host` : une page
@@ -651,6 +727,7 @@ Arborescence :
 | `internal/jobs` | relevés (réglages, usage), actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | configuration du poste : modèle, vérification (code de l'agent et règles de la console) |
 | `internal/kit` | kit d'installation (Windows, Ubuntu, Debian) : kura-agent et CLI AWS en cache, zip |
+| `internal/fiche` | fiche de restauration et consigne de garde des clés (contenu, Markdown, fichiers témoins age), vérification des champs libres |
 | `internal/web` | serveur local, sessions, pages (htmx, Chart.js embarqués) |
 
 ## Licences tierces

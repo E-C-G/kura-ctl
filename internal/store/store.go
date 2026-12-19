@@ -142,6 +142,18 @@ var migrations = []string{
 	// 7 : bucket retiré du suivi après sa suppression chez Wasabi. La ligne reste, avec
 	// son usage, ses clés et sa configuration : historique et facturation.
 	`ALTER TABLE buckets ADD COLUMN removed_at TEXT;`,
+	// 8 : champs complémentaires du poste pour la fiche de restauration (EVO-07) :
+	// contact chez le client, détenteur des clés privées et où il les garde, remarques.
+	// Texte libre, sans secret (vérifié avant l'enregistrement).
+	`CREATE TABLE poste_notes (
+		bucket         TEXT PRIMARY KEY REFERENCES buckets(name),
+		contact_name   TEXT NOT NULL DEFAULT '',
+		contact_phone  TEXT NOT NULL DEFAULT '',
+		key_holders    TEXT NOT NULL DEFAULT '',
+		key_locations  TEXT NOT NULL DEFAULT '',
+		restore_notes  TEXT NOT NULL DEFAULT '',
+		updated_at     TEXT NOT NULL
+	);`,
 }
 
 func (s *Store) migrate() error {
@@ -717,4 +729,47 @@ func (s *Store) SavePosteConfig(ctx context.Context, bucket string, platform Pla
 		return err
 	}
 	return tx.Commit()
+}
+
+// PosteNotes : champs complémentaires du poste, saisis sur sa page pour la fiche de
+// restauration. Aucun secret (vérifié par la console avant l'enregistrement).
+type PosteNotes struct {
+	ContactName  string // contact chez le client
+	ContactPhone string
+	KeyHolders   string // détenteurs des clés privées age ou gpg
+	KeyLocations string // où ils disent les garder
+	RestoreNotes string // ordre de reprise, logiciel à réinstaller…
+	UpdatedAt    time.Time
+}
+
+// Empty : aucun champ renseigné.
+func (n PosteNotes) Empty() bool {
+	return n.ContactName == "" && n.ContactPhone == "" && n.KeyHolders == "" && n.KeyLocations == "" && n.RestoreNotes == ""
+}
+
+// PosteNotes renvoie les champs complémentaires du poste (vides s'il n'y en a pas).
+func (s *Store) PosteNotes(ctx context.Context, bucket string) (PosteNotes, error) {
+	var n PosteNotes
+	var at string
+	err := s.db.QueryRowContext(ctx, `SELECT contact_name, contact_phone, key_holders, key_locations, restore_notes, updated_at
+		FROM poste_notes WHERE bucket = ?`, bucket).Scan(&n.ContactName, &n.ContactPhone, &n.KeyHolders, &n.KeyLocations, &n.RestoreNotes, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PosteNotes{}, nil
+	}
+	n.UpdatedAt = parseTS(at)
+	return n, err
+}
+
+// SavePosteNotes enregistre (ou remplace) les champs complémentaires du poste.
+func (s *Store) SavePosteNotes(ctx context.Context, bucket string, n PosteNotes) error {
+	if _, err := s.Bucket(ctx, bucket); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO poste_notes (bucket, contact_name, contact_phone, key_holders, key_locations, restore_notes, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(bucket) DO UPDATE SET contact_name = excluded.contact_name, contact_phone = excluded.contact_phone,
+			key_holders = excluded.key_holders, key_locations = excluded.key_locations, restore_notes = excluded.restore_notes,
+			updated_at = excluded.updated_at`,
+		bucket, n.ContactName, n.ContactPhone, n.KeyHolders, n.KeyLocations, n.RestoreNotes, ts(s.now()))
+	return err
 }
