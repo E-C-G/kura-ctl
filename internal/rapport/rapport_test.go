@@ -454,3 +454,55 @@ func TestMonth(t *testing.T) {
 		t.Fatal("février bissextile")
 	}
 }
+
+func TestBackups(t *testing.T) {
+	st := fixture(t)
+	ctx := context.Background()
+	r, _ := Build(ctx, st, "acme", november, december)
+	if !strings.Contains(docText(r.Doc(ForClient, fiche.FR, Issue{})), "Aucun poste de ce client n'est lié") {
+		t.Fatal("sans check : « non suivi par la console » attendu")
+	}
+	if err := st.LinkHC(ctx, "acme-srv01", "uk-srv01", store.HCLinkManual); err != nil {
+		t.Fatal(err)
+	}
+	// srv01 : réussite chaque jour sauf du 10 au 12 et le 25 ; le 20 et le 26 non relevés.
+	for _, d := range november.Days() {
+		day, _ := time.Parse("2006-01-02", d)
+		n := day.Day()
+		if n == 20 || n == 26 {
+			continue
+		}
+		ok := !(n >= 10 && n <= 12) && n != 25 && n != 30
+		if err := st.NoteHCDay(ctx, "acme-srv01", d, ok, "up"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Hors du mois : ne compte pas.
+	_ = st.NoteHCDay(ctx, "acme-srv01", "2026-12-01", true, "up")
+	r, _ = Build(ctx, st, "acme", november, december)
+	nas, srv := r.Buckets[0], r.Buckets[1]
+	if nas.Backups != nil {
+		t.Fatal("nas01 sans check ni relevé : nil attendu")
+	}
+	b := srv.Backups
+	if b == nil || b.Read != 28 || b.SuccessDays != 23 || b.Last != "2026-11-29" || b.LongestGap != 3 || b.Unread != 2 {
+		t.Fatalf("sauvegardes de srv01 : %+v", b)
+	}
+	for _, l := range []fiche.Lang{fiche.FR, fiche.EN} {
+		txt := docText(r.Doc(ForClient, l, Issue{}))
+		for _, want := range []string{pick(l, "23 sur 28 jours relevés", "23 of 28 days read"), pick(l, "29 nov. 2026", "29 Nov 2026"), pick(l, "3 jours", "3 days"),
+			pick(l, "non suivi par la console", "not tracked by the console"), pick(l, "srv01 : 5 jours sans sauvegarde réussie", "srv01 : 5 days without a successful backup")} {
+			if !strings.Contains(txt, want) {
+				t.Errorf("%s : %q absent", l, want)
+			}
+		}
+	}
+	// Lié mais jamais relevé ce mois-ci.
+	if err := st.LinkHC(ctx, "acme-nas01", "uk-nas01", store.HCLinkManual); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = Build(ctx, st, "acme", november, december)
+	if b := r.Buckets[0].Backups; b == nil || b.Read != 0 || b.Unread != 15 {
+		t.Fatalf("nas01 lié sans relevé : %+v", b)
+	}
+}

@@ -116,6 +116,18 @@ type BucketReport struct {
 	FicheAt    time.Time // dernière fiche de restauration remise (zéro : jamais)
 	Notes      store.PosteNotes
 	Keys       []store.AccessKey
+	Backups    *Backups // sauvegardes réussies (EVO-05) ; nil : poste non suivi
+}
+
+// Backups : sauvegardes réussies du poste dans le mois, d'après les relevés de l'état
+// des postes (EVO-05, table hc_days, jours de Paris). Un jour où la console était fermée
+// n'est pas relevé : il ne compte ni en succès ni en échec.
+type Backups struct {
+	Read        int    // jours relevés
+	SuccessDays int    // dont jours avec au moins une sauvegarde réussie
+	Last        string // dernier jour avec une réussite (AAAA-MM-JJ) ; vide : aucune
+	LongestGap  int    // plus long trou : jours relevés consécutifs sans réussite
+	Unread      int    // jours du mois où le bucket était suivi, non relevés
 }
 
 // billedBytes : part du bucket dans le volume moyen du mois du client : sa moyenne
@@ -195,6 +207,10 @@ func Build(ctx context.Context, st *store.Store, code string, m Month, now time.
 	}
 	mine := map[string]bool{}
 	postes := map[string]bool{}
+	links, err := st.HCLinks(ctx)
+	if err != nil {
+		return r, err
+	}
 	for _, b := range buckets {
 		rows := byBucket[b.Name]
 		from := dayOf(b.ImportedAt)
@@ -261,6 +277,9 @@ func Build(ctx context.Context, st *store.Store, code string, m Month, now time.
 		if br.Keys, err = st.Keys(ctx, b.Name); err != nil {
 			return r, err
 		}
+		if br.Backups, err = backups(ctx, st, b.Name, links[b.Name].UniqueKey != "", days, from, to); err != nil {
+			return r, err
+		}
 		p := b.Poste
 		if p == "" {
 			p = b.Name
@@ -290,6 +309,39 @@ func Build(ctx context.Context, st *store.Store, code string, m Month, now time.
 	}
 	r.Cost = clientCost(all, mine, clientOf(ctx, st), jobs.LoadPricing(ctx, st))
 	return r, nil
+}
+
+// backups : sauvegardes réussies d'un bucket du jour from au jour to. nil : le poste
+// n'est pas lié à un check et n'a aucun jour relevé dans le mois.
+func backups(ctx context.Context, st *store.Store, bucket string, linked bool, days []string, from, to string) (*Backups, error) {
+	hd, err := st.HCDays(ctx, bucket, days[0], days[len(days)-1])
+	if err != nil {
+		return nil, err
+	}
+	if len(hd) == 0 && !linked {
+		return nil, nil
+	}
+	b := &Backups{}
+	read := map[string]bool{}
+	gap := 0
+	for _, d := range hd {
+		read[d.Day] = true
+		b.Read++
+		if d.Success {
+			b.SuccessDays++
+			b.Last = d.Day
+			gap = 0
+			continue
+		}
+		gap++
+		b.LongestGap = max(b.LongestGap, gap)
+	}
+	for _, d := range days {
+		if d >= from && d <= to && !read[d] {
+			b.Unread++
+		}
+	}
+	return b, nil
 }
 
 // clientOf : client de chaque bucket connu, suivi ou retiré.
