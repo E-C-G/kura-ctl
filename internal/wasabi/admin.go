@@ -334,7 +334,8 @@ func (c *Client) DeleteAccessKey(ctx context.Context, user, id string) error {
 	return nil
 }
 
-// AccessKeyLastUsed renvoie la dernière utilisation d'une clé (zéro : jamais).
+// AccessKeyLastUsed renvoie la dernière utilisation d'une clé (zéro : Wasabi n'en
+// indique pas, ce qui ne prouve pas que la clé n'a jamais servi).
 func (c *Client) AccessKeyLastUsed(ctx context.Context, id string) (time.Time, error) {
 	out, err := c.iam().GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: aws.String(id)})
 	if err != nil {

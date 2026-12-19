@@ -365,10 +365,13 @@ var credNamePattern = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
 type keyView struct {
 	store.AccessKey
-	Live      string // état chez Wasabi : active, inactive, absente, ou erreur
-	LastUsed  time.Time
-	CanDelete bool
-	DeleteOn  time.Time
+	Live     string    // état chez Wasabi : active, inactive, absente, ou erreur
+	LastUsed time.Time // zéro : inconnue (Wasabi ne l'indique pas, ou pas encore)
+	// LastUsedErr : la date n'a pas pu être lue chez Wasabi (affichée « inconnue »,
+	// jamais « jamais » : l'absence de donnée ne dit pas que la clé n'a pas servi).
+	LastUsedErr string
+	CanDelete   bool
+	DeleteOn    time.Time
 }
 
 type keysView struct {
@@ -416,8 +419,12 @@ func (s *Server) keysFor(ctx context.Context, o *unlocked, b store.Bucket) keysV
 			} else if active {
 				view.Live = "active"
 				lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				view.LastUsed, _ = o.account.AccessKeyLastUsed(lctx, k.ID)
+				used, err := o.account.AccessKeyLastUsed(lctx, k.ID)
 				cancel()
+				view.LastUsed = used
+				if err != nil {
+					view.LastUsedErr = err.Error()
+				}
 			} else {
 				view.Live = "inactive"
 			}
