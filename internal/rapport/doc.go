@@ -146,8 +146,58 @@ func (r Report) Points(l fiche.Lang) []string {
 		if n := len(b.Missing); n > 0 {
 			out = append(out, b.Name+" : "+missingText(l, n))
 		}
+		if bk := b.Backups; bk != nil && bk.Read > bk.SuccessDays {
+			out = append(out, posteName(b)+" : "+fmt.Sprintf(pick(l, "%s sans sauvegarde réussie", "%s without a successful backup"), daysText(l, bk.Read-bk.SuccessDays)))
+		}
 	}
 	return out
+}
+
+func daysText(l fiche.Lang, n int) string {
+	if n == 1 {
+		return pick(l, "1 jour", "1 day")
+	}
+	return fmt.Sprintf(pick(l, "%d jours", "%d days"), n)
+}
+
+// backupsSection : sauvegardes réussies par poste (lot 2, EVO-05).
+func (r Report) backupsSection(d *fiche.Doc, l fiche.Lang) {
+	s := add(d, "sauvegardes", pick(l, "Sauvegardes réussies", "Successful backups"))
+	var rows [][]string
+	tracked := false
+	for _, b := range r.Buckets {
+		bk := b.Backups
+		if bk == nil {
+			rows = append(rows, []string{posteName(b), b.Name, pick(l, "non suivi par la console", "not tracked by the console"), "", "", ""})
+			continue
+		}
+		tracked = true
+		if bk.Read == 0 {
+			rows = append(rows, []string{posteName(b), b.Name, pick(l, "aucun jour relevé", "no day read"), "—", "—", daysText(l, bk.Unread)})
+			continue
+		}
+		last := pick(l, "aucune ce mois-ci", "none this month")
+		if bk.Last != "" {
+			last = dayLabel(l, bk.Last)
+		}
+		gap := pick(l, "aucun", "none")
+		if bk.LongestGap > 0 {
+			gap = daysText(l, bk.LongestGap)
+		}
+		unread := "0"
+		if bk.Unread > 0 {
+			unread = daysText(l, bk.Unread)
+		}
+		rows = append(rows, []string{posteName(b), b.Name, fmt.Sprintf(pick(l, "%d sur %d jours relevés", "%d of %d days read"), bk.SuccessDays, bk.Read), last, gap, unread})
+	}
+	if !tracked {
+		s.para(NotTracked(l) + " " + pick(l, "Aucun poste de ce client n'est lié à un contrôle de ses sauvegardes.", "None of this client's machines is linked to a backup check."))
+		return
+	}
+	s.table([]string{pick(l, "Poste", "Machine"), "Bucket", pick(l, "Jours avec une sauvegarde réussie", "Days with a successful backup"),
+		pick(l, "Dernière réussite", "Last success"), pick(l, "Plus long trou", "Longest gap"), pick(l, "Jours non relevés", "Days not read")}, rows)
+	s.para(pick(l, "Chaque jour où la console a relevé l'état des postes, elle note si au moins une sauvegarde a réussi. Un jour non relevé (console fermée) ne compte ni en réussite ni en échec ; le plus long trou compte les jours relevés consécutifs sans réussite.",
+		"Each day the console reads the machines' status, it notes whether at least one backup succeeded. A day not read (console closed) counts neither as a success nor as a failure; the longest gap counts consecutive days read without a success."))
 }
 
 func missingText(l fiche.Lang, n int) string {
@@ -353,8 +403,7 @@ func (r Report) Doc(v Variant, l fiche.Lang, is Issue) fiche.Doc {
 		pick(l, "Conformité au modèle", "Compliance with the model"), pick(l, "Dernière fiche de restauration remise", "Last restore sheet issued")}, rows)
 
 	// 5. et 6. : lots 2 et 3 (EVO-05, EVO-22).
-	add(&d, "sauvegardes", pick(l, "Sauvegardes réussies", "Successful backups")).para(NotTracked(l) + " " +
-		pick(l, "Le résultat des sauvegardes de chaque poste n'est pas encore relevé par la console.", "The result of each machine's backups is not yet collected by the console."))
+	r.backupsSection(&d, l)
 	add(&d, "restauration", pick(l, "Dernier test de restauration", "Last restore test")).para(NotTracked(l) + " " +
 		pick(l, "Les certificats de test de restauration ne sont pas encore importés dans la console.", "Restore test certificates are not yet imported into the console."))
 

@@ -17,7 +17,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
-| EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` | **lot 1** (sauvegardes réussies : lot 2 après EVO-05 ; dernier test de restauration : lot 3 après EVO-22) |
+| EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -783,9 +783,17 @@ produit ses rapports et liste ceux déjà produits.
 « tout est en ordre » ou les points à voir) ; espace sauvegardé par bucket (début et fin du mois,
 moyenne, objets, courbe jour par jour dessinée en traits) ; activité (envoyé, téléchargé) ;
 protection (versioning, Object Lock et rétention, conformité au modèle, dernière fiche de
-restauration remise) ; montant du mois si un prix est réglé. Les sauvegardes réussies et le
-dernier test de restauration affichent « non suivi par la console » : ils viendront avec EVO-05
-(lot 2) et EVO-22 (lot 3).
+restauration remise) ; sauvegardes réussies par poste ; montant du mois si un prix est réglé. Le
+dernier test de restauration affiche « non suivi par la console » : il viendra avec EVO-22
+(lot 3).
+
+**Sauvegardes réussies** (lot 2, d'après l'état des postes d'EVO-05) : pour chaque poste lié à
+un check healthchecks, le nombre de jours du mois avec au moins une sauvegarde réussie sur le
+nombre de jours relevés, la dernière réussite, le plus long trou (jours relevés consécutifs sans
+réussite) et les jours non relevés. La console ne relève l'état que lorsqu'elle est ouverte et
+déverrouillée : un jour non relevé ne compte ni en réussite ni en échec. Un poste qui n'est lié à
+aucun check affiche « non suivi par la console » ; un poste avec des jours sans réussite est un
+point à voir dans la synthèse.
 
 **Version interne**, qui ne sort pas de chez vous (mention « Document interne, ne pas
 transmettre au client » en haut de chaque page) : la même chose, plus le coût Wasabi estimé du
