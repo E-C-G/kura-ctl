@@ -246,6 +246,8 @@ type overviewData struct {
 	Pricing jobs.Pricing
 	Report  jobs.Report
 	Sheets  []clientSheets // fiches de restauration, par client
+	Rows    []bucketRow    // buckets avec l'état de leur dernière sauvegarde, défauts en tête
+	HC      hcHeader
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -265,8 +267,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if o := s.current(); o != nil {
 		rep = o.runner.Last()
 	}
+	rows, hc := s.overviewRows(r.Context(), ov)
 	s.render(w, r, "overview", view{Title: "Vue d'ensemble", Nav: "overview",
-		Data: overviewData{Overview: ov, Pricing: p, Report: rep, Sheets: s.clientSheetsFor(r.Context(), ov.Buckets)}})
+		Data: overviewData{Overview: ov, Pricing: p, Report: rep, Sheets: s.clientSheetsFor(r.Context(), ov.Buckets), Rows: rows, HC: hc}})
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
@@ -424,6 +427,7 @@ type bucketData struct {
 	Fiche    ficheView
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
 	Missing  bool            // le dernier relevé ou la dernière collecte n'ont pas trouvé le bucket
+	HC       hcPanel         // dernière sauvegarde (EVO-05)
 }
 
 func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
@@ -450,6 +454,7 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 	d.PosteCfg = s.posteFor(ctx, d.Bucket)
 	d.Missing = missingAtWasabi(d.Bucket)
 	d.Fiche = s.ficheFor(ctx, d.Bucket)
+	d.HC = s.hcPanelFor(ctx, d.Bucket)
 	d.Fixes = map[string]bool{}
 	for _, dev := range d.Deviations {
 		for what, codes := range fixedCodes {
@@ -532,11 +537,13 @@ type settingsView struct {
 	Editor  string // contact de l'éditeur, imprimé sur les fiches de restauration
 	Company rapport.Company
 	LogoURI template.URL // aperçu du logo réglé
+	HC      hcHeader     // healthchecks (EVO-05)
 }
 
 func (s *Server) settingsData(ctx context.Context) settingsView {
 	editor, _ := s.Store.Setting(ctx, setEditor, "")
 	v := settingsView{Pricing: s.pricing(ctx), Admin: s.adminSettings(ctx), Editor: editor}
+	v.HC, _, _ = s.hcHeaderFor(ctx)
 	v.Company, _ = rapport.LoadCompany(ctx, s.Store)
 	if lh := v.Company.Letterhead(fiche.FR); lh != nil {
 		v.LogoURI = lh.LogoURI

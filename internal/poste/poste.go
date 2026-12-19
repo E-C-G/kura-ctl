@@ -384,3 +384,19 @@ func CheckSecret(s Secret, value string) error {
 	}
 	return nil
 }
+
+// ReportType renvoie le moyen de bilan de la configuration (notify.report.type :
+// healthchecks, webhook…), "" sans bilan ; ok faux si la configuration est illisible.
+func ReportType(text string, p store.Platform) (typ string, ok bool) {
+	if p == "" {
+		p = store.PlatformWindows
+	}
+	cfg, err := config.Parse([]byte(text), config.LoadOptions{Env: fakeEnv{linux: p.Linux()}})
+	if err != nil {
+		return "", false
+	}
+	if cfg.Notify.Report == nil {
+		return "", true
+	}
+	return cfg.Notify.Report.Type, true
+}

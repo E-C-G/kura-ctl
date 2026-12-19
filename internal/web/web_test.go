@@ -261,6 +261,7 @@ type harness struct {
 	host   string
 	cookie *http.Cookie
 	st     *store.Store
+	dbPath string
 
 	clock   sync.Mutex
 	nowTime time.Time
@@ -298,12 +299,13 @@ func (hn *harness) advance(d time.Duration) {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	dbPath := filepath.Join(t.TempDir(), "k.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	hn := &harness{t: t, st: st, nowTime: time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC)}
+	hn := &harness{t: t, st: st, dbPath: dbPath, nowTime: time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC)}
 	st.SetClock(hn.now) // une seule horloge pour la console et la base
 	hn.srv = &Server{
 		Store: st, Vault: &secrets.Vault{Keyring: &memKeyring{m: map[string]string{}}, Iterations: 1000},
