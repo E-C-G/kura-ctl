@@ -276,3 +276,35 @@ func TestRemoveBucket(t *testing.T) {
 		t.Fatalf("clé perdue : %+v %v", k, err)
 	}
 }
+
+func TestPosteNotes(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.SavePosteNotes(ctx, "inconnu", PosteNotes{ContactName: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bucket inconnu : %v", err)
+	}
+	if err := s.EnsureClient(ctx, Client{Code: "acme", Name: "Acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ImportBucket(ctx, Bucket{Name: "acme-srv01", Region: "eu-central-1", ClientCode: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.PosteNotes(ctx, "acme-srv01")
+	if err != nil || !n.Empty() {
+		t.Fatalf("champs vides attendus : %+v %v", n, err)
+	}
+	want := PosteNotes{ContactName: "Alice", ContactPhone: "01 23", KeyHolders: "Alice, Bob", KeyLocations: "coffre", RestoreNotes: "Sage d'abord"}
+	for i := 0; i < 2; i++ { // création puis remplacement
+		if err := s.SavePosteNotes(ctx, "acme-srv01", want); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.PosteNotes(ctx, "acme-srv01")
+	if err != nil || got.UpdatedAt.IsZero() {
+		t.Fatalf("%+v %v", got, err)
+	}
+	got.UpdatedAt = time.Time{}
+	if got != want {
+		t.Fatalf("champs : %+v", got)
+	}
+}
