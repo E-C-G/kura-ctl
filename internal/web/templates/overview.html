@@ -46,7 +46,7 @@
   <table>
     <thead><tr><th>Client</th><th class="num">Postes</th><th>État des fiches</th><th>Toutes les fiches</th></tr></thead>
     <tbody>{{range $d.Sheets}}
-      <tr><td>{{.Code}}</td><td class="num">{{.Postes}}</td>
+      <tr><td><a href="/clients/{{.Code}}">{{.Code}}</a></td><td class="num">{{.Postes}}</td>
         <td>{{if .Stale}}<span class="badge sev-moyenne">{{.Stale}} à réimprimer</span> {{end}}{{if .Never}}<span class="muted">{{.Never}} jamais imprimée(s)</span> {{end}}{{if .Blocked}}<span class="muted">{{.Blocked}} refusée(s) : configuration à importer ou corriger</span>{{end}}{{if not (or .Stale .Never .Blocked)}}<span class="badge ok">à jour</span>{{end}}</td>
         <td>{{if lt .Blocked .Postes}}<div class="actions"><a class="button small ghost" href="/clients/{{.Code}}/fiches.pdf" hx-boost="false" download>PDF</a> <a class="button small ghost" href="/clients/{{.Code}}/fiches.pdf?langue=en" hx-boost="false" download>PDF en anglais</a></div>{{else}}<span class="muted">aucune fiche possible</span>{{end}}</td></tr>
     {{end}}</tbody>

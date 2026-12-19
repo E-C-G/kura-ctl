@@ -16,7 +16,12 @@
 package fiche
 
 import (
+	"fmt"
+	"html/template"
+	"math"
 	"strings"
+
+	"github.com/E-C-G/kura-ctl/internal/pdf"
 )
 
 // Lang : langue d'un document. Les commandes sont les mêmes dans les deux langues.
@@ -56,6 +61,7 @@ const (
 	Steps Kind = "steps" // liste numérotée
 	Table Kind = "table" // tableau (Head, Rows)
 	Code  Kind = "code"  // commandes à copier, une par ligne
+	Graph Kind = "chart" // courbe d'une valeur jour par jour (Chart)
 )
 
 // Block : un bloc d'une rubrique.
@@ -66,7 +72,98 @@ type Block struct {
 	Head  []string   // Table
 	Rows  [][]string // Table
 	Lines []string   // Code
+	Chart *Chart     // Graph
 }
+
+// Chart : petite courbe jour par jour, dessinée en traits (PDF) ou en SVG (page), sans
+// image. Un jour sans valeur coupe la courbe.
+type Chart struct {
+	Title  string    // légende au-dessus de la courbe
+	Values []float64 // une valeur par jour ; NaN : jour sans relevé
+	From   string    // libellé du premier jour
+	To     string    // libellé du dernier jour
+	Max    string    // libellé de la valeur la plus haute
+}
+
+// top : valeur la plus haute (1 si aucune, pour ne pas diviser par zéro).
+func (c Chart) top() float64 {
+	m := 0.0
+	for _, v := range c.Values {
+		if !math.IsNaN(v) && v > m {
+			m = v
+		}
+	}
+	if m == 0 {
+		return 1
+	}
+	return m
+}
+
+// Segments : morceaux de la courbe dans un cadre w × h (y vers le bas), coupés aux
+// jours sans relevé ; un jour isolé donne un morceau d'un seul point.
+func (c Chart) Segments(w, h float64) [][][2]float64 {
+	n := len(c.Values)
+	if n == 0 {
+		return nil
+	}
+	top := c.top()
+	step := w
+	if n > 1 {
+		step = w / float64(n-1)
+	}
+	var out [][][2]float64
+	var cur [][2]float64
+	for i, v := range c.Values {
+		if math.IsNaN(v) {
+			if len(cur) > 0 {
+				out = append(out, cur)
+			}
+			cur = nil
+			continue
+		}
+		x := float64(i) * step
+		if n == 1 {
+			x = w / 2
+		}
+		cur = append(cur, [2]float64{x, h - v/top*h})
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// SVG : attributs points des polylignes de la page (cadre 600 × 80).
+func (c Chart) SVG() []string {
+	var out []string
+	for _, seg := range c.Segments(600, 80) {
+		if len(seg) == 1 { // point isolé : petit trait visible
+			seg = append(seg, [2]float64{seg[0][0] + 2, seg[0][1]})
+		}
+		var b strings.Builder
+		for i, p := range seg {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			fmt.Fprintf(&b, "%.1f,%.1f", p[0], p[1])
+		}
+		out = append(out, b.String())
+	}
+	return out
+}
+
+// Letterhead : en-tête de l'entreprise, en haut de chaque page : logo facultatif et
+// lignes de coordonnées.
+type Letterhead struct {
+	Logo *pdf.Image // nil : en-tête en texte seul
+	// LogoURI : le même logo en data: URL, pour la page ; fait par la console à partir
+	// d'une image PNG ou JPEG vérifiée, donc sûr dans l'attribut src.
+	LogoURI template.URL
+	Lines   []string
+}
+
+// Empty : rien à afficher.
+func (l *Letterhead) Empty() bool { return l == nil || (l.Logo == nil && len(l.Lines) == 0) }
 
 // Section : une rubrique, titrée.
 type Section struct {
@@ -88,6 +185,8 @@ type Doc struct {
 	Sections    []Section
 	Fingerprint string // empreinte de ce qui est décrit (configuration, réglages, clés, champs)
 	Footer      string
+	Letterhead  *Letterhead // en-tête de l'entreprise sur chaque page (facultatif)
+	PageNote    string      // mention en gras en haut de chaque page (document interne…)
 }
 
 // FingerprintShort : empreinte lisible, imprimée dans l'en-tête (16 caractères par

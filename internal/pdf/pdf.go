@@ -34,6 +34,7 @@ const (
 type Writer struct {
 	pages   []*bytes.Buffer
 	page    int
+	images  []*Image
 	Title   string
 	Created time.Time
 }
@@ -72,6 +73,40 @@ func (w *Writer) Line(x1, y1, x2, y2, gray float64) {
 // Rect : rectangle plein, du gris donné (fond d'un encadré).
 func (w *Writer) Rect(x, y, width, height, gray float64) {
 	fmt.Fprintf(w.cur(), "%.2f g %.2f %.2f %.2f %.2f re f 0 g\n", gray, x, PageHeight-y-height, width, height)
+}
+
+// Polyline trace une ligne brisée, du gris et de l'épaisseur donnés (graphique).
+func (w *Writer) Polyline(pts [][2]float64, gray, width float64) {
+	if len(pts) < 2 {
+		return
+	}
+	b := w.cur()
+	fmt.Fprintf(b, "%.2f G %.2f w 1 j", gray, width)
+	for i, p := range pts {
+		op := "l"
+		if i == 0 {
+			op = "m"
+		}
+		fmt.Fprintf(b, " %.2f %.2f %s", p[0], PageHeight-p[1], op)
+	}
+	b.WriteString(" S 0 G 0.5 w 0 j\n")
+}
+
+// Image pose une image (Decode) dans le rectangle donné : (x, y) est son coin en haut
+// à gauche, y compté depuis le haut de la page. Une même image posée sur plusieurs
+// pages n'est écrite qu'une fois dans le fichier.
+func (w *Writer) Image(img *Image, x, y, width, height float64) {
+	n := -1
+	for i, im := range w.images {
+		if im == img {
+			n = i
+		}
+	}
+	if n < 0 {
+		w.images = append(w.images, img)
+		n = len(w.images) - 1
+	}
+	fmt.Fprintf(w.cur(), "q %.2f 0 0 %.2f %.2f %.2f cm /Im%d Do Q\n", width, height, x, PageHeight-y-height, n+1)
 }
 
 // Width : largeur du texte s, en points.
@@ -199,10 +234,23 @@ func (w *Writer) Bytes() []byte {
 		created = time.Now()
 	}
 	obj(fmt.Sprintf("<< /Title (%s) /Producer (kura-ctl) /CreationDate (D:%s) >>", escape(encode(w.Title)), created.UTC().Format("20060102150405Z")))
+	// Images après les pages : objet 7+2n+i, référencées par toutes les pages.
+	xobj := ""
+	if len(w.images) > 0 {
+		var refs []string
+		for i := range w.images {
+			refs = append(refs, fmt.Sprintf("/Im%d %d 0 R", i+1, 7+2*n+i))
+		}
+		xobj = " /XObject << " + strings.Join(refs, " ") + " >>"
+	}
 	for i, p := range w.pages {
-		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents %d 0 R >>",
-			PageWidth, PageHeight, 8+2*i))
+		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>%s >> /Contents %d 0 R >>",
+			PageWidth, PageHeight, xobj, 8+2*i))
 		obj(fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", p.Len(), p.String()))
+	}
+	for _, im := range w.images {
+		obj(fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /%s /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream",
+			im.Width, im.Height, im.colorSpace, len(im.data), im.data))
 	}
 	xref := b.Len()
 	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)

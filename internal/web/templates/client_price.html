@@ -1,0 +1,19 @@
+{{define "content"}}{{$d := .Data}}
+<p><a href="/clients/{{$d.Client.Code}}">← {{$d.Client.Code}}</a></p>
+<h1>Changer le prix de vente <span class="muted">· {{$d.Client.Code}}</span></h1>
+<table class="kv">
+  <tr><th>Prix actuel (relu à l'instant)</th><td>{{$d.OldText}}</td></tr>
+  <tr><th>Nouveau prix</th><td>{{$d.NewText}}</td></tr>
+</table>
+<p class="hint">Le changement vaut pour les rapports produits ensuite, y compris ceux d'un mois passé. Il est noté au journal d'audit avec l'ancienne et la nouvelle valeur.</p>
+<section class="narrow">
+<form method="post" action="/clients/{{$d.Client.Code}}/prix/confirmer" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="per_poste" value="{{pricetext $d.New.PerPoste}}"><input type="hidden" name="per_tb" value="{{pricetext $d.New.PerTB}}"><input type="hidden" name="minimum" value="{{pricetext $d.New.Minimum}}">
+  <input type="hidden" name="old_per_poste" value="{{pricetext $d.Old.PerPoste}}"><input type="hidden" name="old_per_tb" value="{{pricetext $d.Old.PerTB}}"><input type="hidden" name="old_minimum" value="{{pricetext $d.Old.Minimum}}">
+  <label>Pour enregistrer ce prix, retaper le code du client
+    <input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Client.Code}}"></label>
+  <button>Enregistrer le prix</button>
+</form>
+</section>
+{{end}}

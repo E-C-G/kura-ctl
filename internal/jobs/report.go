@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/E-C-G/kura-ctl/internal/store"
@@ -26,6 +27,33 @@ const Window = 30
 type Pricing struct {
 	PerTB    float64 // prix au To et par mois
 	Currency string
+}
+
+// Réglages du tarif Wasabi (table settings).
+const (
+	SettingPrice    = "price_per_tb"
+	SettingCurrency = "currency"
+)
+
+// LoadPricing lit le tarif Wasabi des réglages (6,99 $ par To si absent ou invalide).
+func LoadPricing(ctx context.Context, st *store.Store) Pricing {
+	p, _ := st.Setting(ctx, SettingPrice, "6.99")
+	c, _ := st.Setting(ctx, SettingCurrency, "$")
+	f, err := strconv.ParseFloat(p, 64)
+	if err != nil || f <= 0 {
+		f = 6.99
+	}
+	return Pricing{PerTB: f, Currency: c}
+}
+
+// BilledDay : stockage facturé par Wasabi pour une journée du compte, en To : le
+// stockage actif compté au moins 1 To, plus le supprimé encore facturé. minimum : le
+// minimum d'1 To s'applique ce jour-là.
+func BilledDay(activeTB, deletedTB float64) (billed float64, minimum bool) {
+	if activeTB < MinBilledTB {
+		return MinBilledTB + deletedTB, true
+	}
+	return activeTB + deletedTB, false
 }
 
 // BucketSummary résume un bucket pour la vue d'ensemble.
@@ -196,13 +224,10 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 	}
 	var billed, real float64
 	for _, d := range perDay {
-		active := d.active / TB
-		real += active + d.deleted/TB
-		if active < MinBilledTB {
-			active = MinBilledTB
-			ov.MinimumHits = true
-		}
-		billed += active + d.deleted/TB
+		real += d.active/TB + d.deleted/TB
+		b, min := BilledDay(d.active/TB, d.deleted/TB)
+		billed += b
+		ov.MinimumHits = ov.MinimumHits || min
 	}
 	if ov.Days = len(perDay); ov.Days > 0 {
 		ov.MonthAvgTB = real / float64(ov.Days)

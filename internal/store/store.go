@@ -166,6 +166,28 @@ var migrations = []string{
 		at           TEXT NOT NULL,
 		PRIMARY KEY (bucket, kind)
 	);`,
+	// 10 : rapport mensuel par client (EVO-13, lot 1) : prix de vente du client (euros
+	// HT, NULL : non réglé), rapports produits (le PDF n'est pas gardé, seulement son
+	// empreinte), dernière utilisation connue des clés des postes (relevée chez Wasabi
+	// par la page du bucket et la confirmation d'installation).
+	`ALTER TABLE clients ADD COLUMN sale_price_per_poste REAL;
+	ALTER TABLE clients ADD COLUMN sale_price_per_tb REAL;
+	ALTER TABLE clients ADD COLUMN sale_minimum REAL;
+	CREATE TABLE report_issued (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		client_code TEXT NOT NULL REFERENCES clients(code),
+		month       TEXT NOT NULL,
+		variant     TEXT NOT NULL,
+		lang        TEXT NOT NULL,
+		version     INTEGER NOT NULL,
+		sha256      TEXT NOT NULL,
+		how         TEXT NOT NULL,
+		who         TEXT NOT NULL,
+		at          TEXT NOT NULL
+	);
+	CREATE INDEX report_issued_client ON report_issued(client_code, month);
+	ALTER TABLE access_keys ADD COLUMN last_used_at TEXT;
+	ALTER TABLE access_keys ADD COLUMN last_used_read_at TEXT;`,
 }
 
 func (s *Store) migrate() error {
@@ -588,6 +610,10 @@ type AccessKey struct {
 	InstalledAt    time.Time
 	DeactivatedAt  time.Time
 	DeletedAt      time.Time
+	// LastUsedAt : dernière utilisation lue chez Wasabi (zéro : inconnue, ou jamais
+	// relevée) ; LastUsedReadAt : date de ce relevé (zéro : jamais relevée).
+	LastUsedAt     time.Time
+	LastUsedReadAt time.Time
 }
 
 // AddKey enregistre une clé créée.
@@ -600,7 +626,8 @@ func (s *Store) AddKey(ctx context.Context, k AccessKey) error {
 // Keys renvoie les clés d'un bucket ("" : toutes), les plus récentes d'abord.
 func (s *Store) Keys(ctx context.Context, bucket string) ([]AccessKey, error) {
 	q := `SELECT id, user_name, bucket, credential_name, status, created_at, COALESCE(downloaded_at, ''),
-		COALESCE(installed_at, ''), COALESCE(deactivated_at, ''), COALESCE(deleted_at, '') FROM access_keys`
+		COALESCE(installed_at, ''), COALESCE(deactivated_at, ''), COALESCE(deleted_at, ''),
+		COALESCE(last_used_at, ''), COALESCE(last_used_read_at, '') FROM access_keys`
 	var args []any
 	if bucket != "" {
 		q += ` WHERE bucket = ?`
@@ -615,11 +642,12 @@ func (s *Store) Keys(ctx context.Context, bucket string) ([]AccessKey, error) {
 	var out []AccessKey
 	for rows.Next() {
 		var k AccessKey
-		var c, dl, in, de, del string
-		if err := rows.Scan(&k.ID, &k.UserName, &k.Bucket, &k.CredentialName, &k.Status, &c, &dl, &in, &de, &del); err != nil {
+		var c, dl, in, de, del, lu, lr string
+		if err := rows.Scan(&k.ID, &k.UserName, &k.Bucket, &k.CredentialName, &k.Status, &c, &dl, &in, &de, &del, &lu, &lr); err != nil {
 			return nil, err
 		}
 		k.CreatedAt, k.DownloadedAt, k.InstalledAt, k.DeactivatedAt, k.DeletedAt = parseTS(c), parseTS(dl), parseTS(in), parseTS(de), parseTS(del)
+		k.LastUsedAt, k.LastUsedReadAt = parseTS(lu), parseTS(lr)
 		out = append(out, k)
 	}
 	return out, rows.Err()
@@ -637,6 +665,17 @@ func (s *Store) Key(ctx context.Context, id string) (AccessKey, error) {
 		}
 	}
 	return AccessKey{}, ErrNotFound
+}
+
+// NoteKeyLastUsed garde la dernière utilisation d'une clé lue chez Wasabi (zéro :
+// Wasabi n'en indique pas), avec la date du relevé, pour le rapport mensuel.
+func (s *Store) NoteKeyLastUsed(ctx context.Context, id string, used time.Time) error {
+	var v any
+	if !used.IsZero() {
+		v = ts(used)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE access_keys SET last_used_at = ?, last_used_read_at = ? WHERE id = ?`, v, ts(s.now()), id)
+	return err
 }
 
 // MarkKeyDownloaded note le téléchargement du paquet.
@@ -825,6 +864,162 @@ func (s *Store) FichesIssued(ctx context.Context, bucket string) (map[string]Fic
 		}
 		f.At = parseTS(at)
 		out[f.Kind] = f
+	}
+	return out, rows.Err()
+}
+
+// --- rapport mensuel (EVO-13) ---------------------------------------------------
+
+// SalePrice : prix de vente d'un client, en euros HT. nil : non réglé.
+type SalePrice struct {
+	PerPoste *float64 // forfait par poste et par mois
+	PerTB    *float64 // stockage, par To et par mois (volume moyen du mois)
+	Minimum  *float64 // montant minimum par mois (facultatif)
+}
+
+// Set : au moins un des deux prix est réglé (le minimum seul ne fait pas un prix).
+func (p SalePrice) Set() bool { return p.PerPoste != nil || p.PerTB != nil }
+
+// Equal : mêmes valeurs.
+func (p SalePrice) Equal(q SalePrice) bool {
+	eq := func(a, b *float64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+	return eq(p.PerPoste, q.PerPoste) && eq(p.PerTB, q.PerTB) && eq(p.Minimum, q.Minimum)
+}
+
+// ErrNoClient : client inconnu de la console.
+var ErrNoClient = errors.New("client inconnu de la console")
+
+// Client renvoie un client.
+func (s *Store) Client(ctx context.Context, code string) (Client, error) {
+	var c Client
+	err := s.db.QueryRowContext(ctx, `SELECT code, name FROM clients WHERE code = ?`, code).Scan(&c.Code, &c.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNoClient
+	}
+	return c, err
+}
+
+// SalePrice renvoie le prix de vente d'un client.
+func (s *Store) SalePrice(ctx context.Context, code string) (SalePrice, error) {
+	var a, b, c sql.NullFloat64
+	err := s.db.QueryRowContext(ctx, `SELECT sale_price_per_poste, sale_price_per_tb, sale_minimum FROM clients WHERE code = ?`, code).Scan(&a, &b, &c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SalePrice{}, ErrNoClient
+	}
+	ptr := func(n sql.NullFloat64) *float64 {
+		if !n.Valid {
+			return nil
+		}
+		v := n.Float64
+		return &v
+	}
+	return SalePrice{PerPoste: ptr(a), PerTB: ptr(b), Minimum: ptr(c)}, err
+}
+
+// SetSalePrice remplace le prix de vente d'un client.
+func (s *Store) SetSalePrice(ctx context.Context, code string, p SalePrice) error {
+	val := func(f *float64) any {
+		if f == nil {
+			return nil
+		}
+		return *f
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE clients SET sale_price_per_poste = ?, sale_price_per_tb = ?, sale_minimum = ? WHERE code = ?`,
+		val(p.PerPoste), val(p.PerTB), val(p.Minimum), code)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoClient
+	}
+	return nil
+}
+
+// ClientBuckets renvoie tous les buckets d'un client, suivis ou retirés du suivi, par
+// nom : le rapport d'un mois passé compte aussi un bucket retiré depuis.
+func (s *Store) ClientBuckets(ctx context.Context, code string) ([]Bucket, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bucketCols+` FROM buckets WHERE client_code = ? ORDER BY name`, code)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Bucket
+	for rows.Next() {
+		b, err := scanBucket(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// ReportIssued : un rapport mensuel produit en PDF. Le PDF n'est pas gardé.
+type ReportIssued struct {
+	ID      int64
+	Client  string
+	Month   string // AAAA-MM
+	Variant string // client ou interne
+	Lang    string
+	Version int    // 1 pour le premier PDF de ce client, ce mois et cette version
+	SHA256  string // empreinte du fichier PDF
+	How     string // console, zip du mois, commande
+	Who     string
+	At      time.Time
+}
+
+// NextReportVersion : numéro du prochain rapport de ce client, ce mois et cette version
+// (client ou interne), toutes langues confondues.
+func (s *Store) NextReportVersion(ctx context.Context, client, month, variant string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM report_issued WHERE client_code = ? AND month = ? AND variant = ?`,
+		client, month, variant).Scan(&n)
+	return n + 1, err
+}
+
+// AddReportIssued note un rapport produit et laisse sa ligne au journal d'audit, dans la
+// même transaction.
+func (s *Store) AddReportIssued(ctx context.Context, r ReportIssued) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	at := ts(s.now())
+	if _, err := tx.ExecContext(ctx, `INSERT INTO report_issued (client_code, month, variant, lang, version, sha256, how, who, at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.Client, r.Month, r.Variant, r.Lang, r.Version, r.SHA256, r.How, s.who, at); err != nil {
+		return err
+	}
+	detail := fmt.Sprintf("%s, version %s, %s, version %d, %s, SHA-256 %s", r.Month, r.Variant, r.Lang, r.Version, r.How, r.SHA256)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit (at, who, action, target, result, detail) VALUES (?, ?, ?, ?, ?, ?)`,
+		at, s.who, "rapport mensuel", r.Client, ResultOK, detail); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReportsIssued : rapports produits pour un client ("" : tous), les plus récents d'abord.
+func (s *Store) ReportsIssued(ctx context.Context, client string) ([]ReportIssued, error) {
+	q := `SELECT id, client_code, month, variant, lang, version, sha256, how, who, at FROM report_issued`
+	var args []any
+	if client != "" {
+		q += ` WHERE client_code = ?`
+		args = append(args, client)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReportIssued
+	for rows.Next() {
+		var r ReportIssued
+		var at string
+		if err := rows.Scan(&r.ID, &r.Client, &r.Month, &r.Variant, &r.Lang, &r.Version, &r.SHA256, &r.How, &r.Who, &at); err != nil {
+			return nil, err
+		}
+		r.At = parseTS(at)
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

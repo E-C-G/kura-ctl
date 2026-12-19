@@ -36,6 +36,9 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) > 1 && os.Args[1] == "report" {
+		return runReport(os.Args[2:], os.Stdout, os.Stderr, time.Now())
+	}
 	def, _ := os.UserConfigDir()
 	dataDir := flag.String("data", filepath.Join(def, "kura-ctl"), "dossier de données (base, journal)")
 	port := flag.String("port", "0", "port local (0 : port libre)")
