@@ -303,6 +303,15 @@ func (s *Server) Handler() (http.Handler, error) {
 // guard : contrôle de l'hôte et de l'origine, en-têtes de sécurité.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// En-têtes de sécurité d'abord : toute réponse les porte, refus compris.
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		// same-origin, pas no-referrer : avec no-referrer, le navigateur envoie
+		// « Origin: null » sur les formulaires, indiscernable d'une origine étrangère.
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
 		s.mu.Lock()
 		okHost := s.hosts[r.Host]
 		s.mu.Unlock()
@@ -312,14 +321,6 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "hôte non autorisé", http.StatusMisdirectedRequest)
 			return
 		}
-		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("X-Content-Type-Options", "nosniff")
-		// same-origin, pas no-referrer : avec no-referrer, le navigateur envoie
-		// « Origin: null » sur les formulaires, indiscernable d'une origine étrangère.
-		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 			s.Log.Warn("requête d'une autre origine refusée", "chemin", r.URL.Path,
 				"origin", r.Header.Get("Origin"), "sec-fetch-site", r.Header.Get("Sec-Fetch-Site"))

@@ -383,11 +383,12 @@ func restore(ctx context.Context, st *store.Store, b store.Bucket, m Month, now 
 	if err != nil {
 		return nil, err
 	}
-	revoked := map[string]bool{}
+	// Même règle que la page du bucket et la vue d'ensemble : certificat d'une clé
+	// révoquée écarté (certificat.Revocations).
+	revoked := certificat.Revocations(keys)
 	r := &Restore{}
 	for _, k := range keys {
 		if k.Status == store.SigningRevoked {
-			revoked[k.Fingerprint] = true
 			continue
 		}
 		if k.Status == store.SigningPending || k.ActivatedAt.IsZero() || !k.ActivatedAt.Before(at) {
@@ -402,7 +403,7 @@ func restore(ctx context.Context, st *store.Store, b store.Bucket, m Month, now 
 		if !c.TestedAt.Before(at) {
 			continue
 		}
-		if revoked[c.Fingerprint] {
+		if _, ok := revoked[c.Fingerprint]; ok {
 			r.Revoked++
 			continue
 		}

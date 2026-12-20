@@ -44,10 +44,34 @@ func Attestation(host string) string {
 }
 
 // FileName : nom du PDF.
-func FileName(c store.Certificate) string { return "certificat-pra-" + c.Number + ".pdf" }
+func FileName(c store.Certificate) string { return "certificat-pra-" + SafeNumber(c.Number) + ".pdf" }
 
 // JSONName : nom du certificat signé joint.
-func JSONName(c store.Certificate) string { return c.Number + pra.Ext }
+func JSONName(c store.Certificate) string { return SafeNumber(c.Number) + pra.Ext }
+
+// SafeNumber : numéro réduit à [A-Za-z0-9._-] pour un nom de fichier (en-tête
+// Content-Disposition, pièce jointe du PDF), quel que soit le certificat importé ;
+// « certificat » s'il ne reste rien.
+func SafeNumber(n string) string {
+	var b strings.Builder
+	for _, c := range n {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
+			b.WriteRune(c)
+		case c == '.' && b.Len() > 0:
+			b.WriteRune(c)
+		default:
+			b.WriteByte('_')
+		}
+		if b.Len() >= 100 {
+			break
+		}
+	}
+	if strings.Trim(b.String(), "_") == "" {
+		return "certificat"
+	}
+	return b.String()
+}
 
 func when(t time.Time) string {
 	if t.IsZero() {

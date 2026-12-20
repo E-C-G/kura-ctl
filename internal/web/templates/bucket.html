@@ -288,13 +288,14 @@
   <h2>Certificats de PRA</h2>
   {{with $d.Certs.Error}}<p class="flash error">{{.}}</p>{{end}}
   {{with $d.Certs.Status.Message}}<p class="flash error">{{.}}.</p>{{end}}
+  {{with $d.Certs.Status.Note}}<p class="notice">{{.}}.</p>{{end}}
   {{if $d.Certs.Certs}}
   <table>
     <thead><tr><th>Test</th><th>N°</th><th>Résultat</th><th>Clé</th><th>Importé</th><th></th></tr></thead>
     <tbody>{{range $d.Certs.Certs}}
     <tr><td>{{datetime .TestedAt}}</td><td>{{.Number}}<br><span class="hint">{{.RunID}}</span></td>
       <td><span class="badge {{if eq .Result "ok"}}ok{{else}}sev-moyenne{{end}}">{{.ResultLabel}}</span></td>
-      <td><code>{{.Fingerprint}}</code></td><td>{{datetime .ImportedAt}}<br><span class="hint" title="{{.Digest}}">empreinte {{printf "%.12s" .Digest}}…</span></td>
+      <td><code>{{.Fingerprint}}</code>{{if .Revoked}}<br><span class="badge sev-moyenne">clé révoquée{{if not .RevokedAt.IsZero}} le {{datetime .RevokedAt}}{{end}}</span> <span class="hint">ne compte plus</span>{{end}}</td><td>{{datetime .ImportedAt}}<br><span class="hint" title="{{.Digest}}">empreinte {{printf "%.12s" .Digest}}…</span></td>
       <td><a href="/buckets/{{$d.Name}}/certificats/{{.Digest}}/pdf" hx-boost="false">PDF</a></td></tr>
     {{end}}</tbody>
   </table>

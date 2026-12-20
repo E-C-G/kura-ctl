@@ -57,27 +57,55 @@ func CheckNote(field, text string) error {
 	return nil
 }
 
-// secretKeyLike : une suite de exactement 40 caractères base64 qui mêle majuscules,
-// minuscules et chiffres (un chemin ou un mot long n'en a pas les trois).
+// secretKeyLike : une clé secrète de 40 caractères base64, seule ou collée à d'autres
+// caractères base64. Une suite de exactement 40 caractères est refusée si elle mêle
+// majuscules, minuscules et chiffres (un chemin ou un mot long n'en a pas les trois).
+// Dans une suite plus longue, chaque fenêtre de 40 caractères est examinée : refusée si
+// elle mêle aussi les trois sortes, sans longue suite de minuscules (un mot écrit) ni
+// plus de deux « / » (un chemin) : un secret ne passe pas en y accolant une lettre.
 func secretKeyLike(text string) bool {
 	for _, m := range reSecretKey.FindAllString(text, -1) {
-		if len(m) != 40 {
+		if len(m) == 40 {
+			if mixed(m) {
+				return true
+			}
 			continue
 		}
-		var up, low, dig bool
-		for _, c := range m {
-			switch {
-			case c >= 'A' && c <= 'Z':
-				up = true
-			case c >= 'a' && c <= 'z':
-				low = true
-			case c >= '0' && c <= '9':
-				dig = true
+		for i := 0; i+40 <= len(m); i++ {
+			if w := m[i : i+40]; mixed(w) && lowerRun(w) <= 8 && strings.Count(w, "/") <= 2 {
+				return true
 			}
-		}
-		if up && low && dig {
-			return true
 		}
 	}
 	return false
+}
+
+// mixed : majuscules, minuscules et chiffres à la fois.
+func mixed(m string) bool {
+	var up, low, dig bool
+	for _, c := range m {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			up = true
+		case c >= 'a' && c <= 'z':
+			low = true
+		case c >= '0' && c <= '9':
+			dig = true
+		}
+	}
+	return up && low && dig
+}
+
+// lowerRun : plus longue suite de minuscules.
+func lowerRun(m string) int {
+	best, n := 0, 0
+	for _, c := range m {
+		if c >= 'a' && c <= 'z' {
+			n++
+			best = max(best, n)
+		} else {
+			n = 0
+		}
+	}
+	return best
 }

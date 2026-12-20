@@ -396,6 +396,10 @@ func TestFullFlow(t *testing.T) {
 		if rec.Code != http.StatusMisdirectedRequest {
 			t.Fatalf("hôte %s : %d", h, rec.Code)
 		}
+		if rec.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+			rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("refus de l'hôte %s sans en-têtes de sécurité : %v", h, rec.Header())
+		}
 	}
 	var rec *httptest.ResponseRecorder
 

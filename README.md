@@ -21,6 +21,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) ; dernier test de restauration par poste d'après les certificats de PRA importés (date, résultat, numéro du certificat, durée, tests du mois, « trop ancien ») | **fait** (lots 1 à 3) |
 | EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » ; PDF de chaque certificat (en-tête de l'entreprise, réglages du bucket, encadré « Vérification ») avec le certificat signé en pièce jointe | **fait** (lots 2 à 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
+| EVO-38, EVO-41 « Durcissements » | certificat d'une clé révoquée écarté sur la page du bucket, dans la vue d'ensemble et le rapport mensuel (règle commune, alerte quand il ne reste aucun test valable ou que la seule clé est révoquée) ; filtre des secrets des champs libres renforcé ; client healthchecks sans redirection ni adresse interne ; `report --internal` sous mot de passe maître ; en-têtes de sécurité sur tout refus ; noms de fichiers des certificats assainis ; actions des workflows épinglées | **fait** |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -729,7 +730,10 @@ check. Un seul projet healthchecks (une seule clé) pour toute la console.
 **Régler la clé** (*Réglages › healthchecks*) : dans healthchecks, projet › *Settings* ›
 *API Access* › *Create read-only API key*, puis la saisir avec le mot de passe maître.
 L'adresse de l'API est `https://healthchecks.io` par défaut ; une instance auto-hébergée se
-règle par son adresse, en HTTPS seulement. À l'enregistrement, la console lit la liste des
+règle par son adresse, en HTTPS seulement, sur une adresse publique : une adresse qui se résout
+en adresse interne (bouclage, réseau privé, lien local) est refusée, et aucune redirection n'est
+suivie (la clé ne part jamais ailleurs). Derrière un mandataire (`HTTPS_PROXY`), c'est lui qui
+joint l'API. À l'enregistrement, la console lit la liste des
 checks : si la réponse contient l'UUID (`uuid`) ou l'URL de ping (`ping_url`) d'un check, la
 clé est en lecture et écriture et elle est **refusée** (« créer une clé en lecture seule… ») :
 avec elle, la console pourrait envoyer un faux succès. Le même contrôle a lieu à chaque
@@ -887,7 +891,10 @@ fois la version client de chaque client ayant un bucket suivi ce mois-là, dans 
 par client, `<code client>-<mois>.pdf`), prêt à envoyer à la main. La version interne n'y est
 jamais. L'envoi par e-mail viendra dans une évolution à part.
 
-**Commande.** Sans ouvrir la console ni saisir le mot de passe maître (elle ne lit que la base) :
+**Commande.** Sans ouvrir la console (elle ne lit que la base). La version client ne demande
+rien ; la version interne (`--internal` : coûts, marge, clés, notes) demande le mot de passe
+maître, saisi au terminal sans écho : refusé ou absent (tâche planifiée), rien n'est produit ni
+noté au journal :
 
 ```sh
 kura-ctl report --client acme --month 2026-11 [--internal] [--lang fr|en] [-o rapport.pdf] [--data <dossier>]
@@ -962,7 +969,15 @@ dernier test certifié. La vue d'ensemble signale :
   (`verify.every` de sa configuration) plus 7 jours, ou plus de 90 jours sans test planifié ;
 - **aucun certificat** : un poste qui a une clé de signature en service depuis plus que ce
   seuil, sans certificat importé. Un poste sans clé de signature n'est pas signalé : il ne peut
-  pas en produire.
+  pas en produire ;
+- **certificats écartés** : un certificat signé par une clé **révoquée** ne compte plus, sur la
+  page du bucket, dans la vue d'ensemble et dans le rapport mensuel (même règle,
+  `internal/certificat`). Le dernier test retenu est le plus récent d'une clé valable ; s'il n'en
+  reste aucun, alerte « certificats de PRA écartés : clé de signature révoquée le … ; aucun test
+  valable depuis ». Un poste dont la seule clé est révoquée est signalé aussi. Dans la liste, la
+  ligne porte « clé révoquée » ; le certificat reste en base et téléchargeable (historique).
+
+Le nom des fichiers téléchargés (PDF, certificat joint) ne garde que `[A-Za-z0-9._-]` du numéro.
 
 **PDF du certificat** (lot 4). Lien *PDF* de chaque certificat dans l'onglet Historique. Le PDF
 est produit à la demande (jamais gardé) et porte :
