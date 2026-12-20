@@ -69,12 +69,16 @@ type BucketSummary struct {
 	GrowthAlerts []Alert
 }
 
+// reglagesLink et usageLink : onglets Réglages et Usage de la page du bucket, par leur ancre.
+func reglagesLink(bucket string) string { return "/buckets/" + bucket + "#ecarts" }
+func usageLink(bucket string) string    { return "/buckets/" + bucket + "#usage" }
+
 // Alert est une alerte de la console.
 type Alert struct {
 	Severity string
 	Bucket   string
 	Message  string
-	Link     string // action proposée (facultative)
+	Link     string // action proposée : chaque ligne de « à traiter » en a une
 	LinkText string
 }
 
@@ -136,14 +140,14 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 		for _, d := range bs.Deviations {
 			bs.BySeverity[d.Severity]++
 			if d.Severity == wasabi.Critical || d.Severity == wasabi.High {
-				ov.Alerts = append(ov.Alerts, Alert{Severity: d.Severity, Bucket: b.Name, Message: d.Message})
+				ov.Alerts = append(ov.Alerts, Alert{Severity: d.Severity, Bucket: b.Name, Message: d.Message, Link: reglagesLink(b.Name), LinkText: "réglages du bucket"})
 			}
 		}
 		if b.AuditError != "" && len(bs.Deviations) == 0 {
-			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.High, Bucket: b.Name, Message: "dernier relevé en échec : " + b.AuditError})
+			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.High, Bucket: b.Name, Message: "dernier relevé en échec : " + b.AuditError, Link: reglagesLink(b.Name), LinkText: "réglages du bucket"})
 		}
 		if b.CollectError != "" {
-			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.High, Bucket: b.Name, Message: "collecte de l'usage en échec : " + b.CollectError})
+			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.High, Bucket: b.Name, Message: "collecte de l'usage en échec : " + b.CollectError, Link: usageLink(b.Name), LinkText: "usage du bucket"})
 		}
 		first, err := st.FirstUsageDay(ctx, b.Name)
 		if err != nil {
@@ -174,7 +178,7 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 			if prev.PaddedBytes > 0 && delta >= GrowthMinBytes && float64(delta)/float64(prev.PaddedBytes) > GrowthThreshold {
 				a := Alert{Severity: wasabi.High, Bucket: b.Name, Message: fmt.Sprintf(
 					"croissance de %+.0f %% le %s (%s → %s) : vérifier le poste (fichiers chiffrés par un rançongiciel ?)",
-					100*float64(delta)/float64(prev.PaddedBytes), u.Day, HumanBytes(prev.PaddedBytes), HumanBytes(u.PaddedBytes))}
+					100*float64(delta)/float64(prev.PaddedBytes), u.Day, HumanBytes(prev.PaddedBytes), HumanBytes(u.PaddedBytes)), Link: usageLink(b.Name), LinkText: "usage du bucket"}
 				bs.GrowthAlerts = append(bs.GrowthAlerts, a)
 				ov.Alerts = append(ov.Alerts, a)
 			}
@@ -193,7 +197,7 @@ func BuildOverview(ctx context.Context, st *store.Store, p Pricing, now time.Tim
 			if bs.LastDay != "" {
 				msg = "pas de statistique depuis le " + bs.LastDay
 			}
-			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.Medium, Bucket: b.Name, Message: msg})
+			ov.Alerts = append(ov.Alerts, Alert{Severity: wasabi.Medium, Bucket: b.Name, Message: msg, Link: usageLink(b.Name), LinkText: "usage du bucket"})
 		}
 		ov.MonthCost += bs.MonthCost
 		ov.Buckets = append(ov.Buckets, bs)

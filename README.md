@@ -935,8 +935,9 @@ selon le système) et l'impression ; aucune couleur ailleurs dans la feuille (te
   confirmation » n'est plus répété sur chaque page.
 - **Vue d'ensemble** : bandeau « cette nuit » avec un anneau (postes dont la dernière
   sauvegarde est réussie, sur les postes suivis par healthchecks) et les chiffres du compte ;
-  liste **À traiter** (postes en défaut, puis alertes par gravité, avec un lien vers l'endroit
-  où agir) ou « rien à traiter » ; une **carte par client** (postes, facturé, coût mensuel,
+  liste **À traiter** (postes en défaut, puis alertes par gravité, chaque ligne avec un lien
+  vers l'endroit où agir : état de la sauvegarde, réglages `#ecarts`, usage `#usage`, clés)
+  ou « rien à traiter » ; une **carte par client** (postes, facturé, coût mensuel,
   suivi, écarts, bande des 30 derniers jours) ; tableau des buckets réduit à six colonnes ;
   formule du coût repliée sous la courbe.
 - **Clients** (`/clients`) : les mêmes cartes, clients avec un poste en défaut en tête. La page
@@ -944,19 +945,23 @@ selon le système) et l'impression ; aucune couleur ailleurs dans la feuille (te
 - **Page d'un bucket** : bandeau d'état (dernière sauvegarde, réglages, clés, fiche, facturé)
   puis onglets *État*, *Réglages*, *Poste et clés*, *Fiche*, *Usage*, *Historique* (changements
   d'état healthchecks). Les onglets se commandent au clavier (flèches, Début, Fin) et l'adresse
-  garde l'onglet ouvert (`#onglet-reglages`, `#cles`, `#fiche`…) : après une écriture, la console
+  garde l'onglet ouvert (`#onglet-reglages`, `#ecarts`, `#cles`, `#fiche`, `#usage`…) : après une écriture, la console
   revient sur l'onglet d'où elle est partie. *Retirer de la console* est en bas de *Réglages*.
 - **États** : pastille d'un mot avec un point (`ok`, `haute`, `moyenne`, `info`…), jamais la
-  couleur seule. **Notices** en tête de page avec un bord gauche coloré.
+  couleur seule. Un poste en échec (« Échec ou absente », « en défaut », « en échec ») est en
+  rouge, comme un écart critique. **Notices** en tête de page avec un bord gauche coloré.
 - **Boutons** : principal (bleu) pour lire ou préparer, secondaire (contour) pour les
   relectures comme « Actualiser » ou « Relever les réglages », rouge pour désactiver ou
   supprimer. L'orangé est réservé aux écritures chez Wasabi : chaque formulaire qui écrit
   (correction d'un réglage, création d'un bucket, d'une clé ou d'un kit, confirmation
   d'installation) est dans un **encadré d'écriture** orangé, avec le nom du bucket à retaper ;
-  le bouton de correction s'appelle « Écrire chez Wasabi ». Le retrait, qui n'écrit rien chez
+  le bouton de correction s'appelle « Écrire chez Wasabi ». Un encadré qui n'écrit rien (par
+  exemple l'installation complète tant que la configuration du poste manque) reste neutre. Le retrait, qui n'écrit rien chez
   Wasabi, est dans un encadré rouge. Le mot de passe d'un paquet, affiché une fois, est dans un
   encadré à part.
 - **Courbes** : moins de 7 jours relevés, la page le dit au lieu d'afficher un cadre vide.
+  Sur la vue d'ensemble, chaque bucket remplit la bande entre sa courbe et celle du bucket
+  précédent : les aires empilées ne se superposent pas.
 - **PDF** (fiche de restauration, recueil, consigne de garde des clés, rapport mensuel) : titres
   de section et en-têtes de tableau en pétrole, avertissements en ambre, bande en haut de page,
   filet de pied de page ; petite marque « Sauvegarde Kura » en haut à droite, à retirer dans

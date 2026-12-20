@@ -42,7 +42,7 @@
           var by = {};
           rows.forEach(function (r) { (by[r.bucket] = by[r.bucket] || {})[r.day] = r.padded_gb + r.deleted_gb; });
           datasets = Object.keys(by).sort().map(function (b, i) {
-            return { label: b, data: days.map(function (d) { return by[b][d] || 0; }), fill: true,
+            return { label: b, data: days.map(function (d) { return by[b][d] || 0; }), fill: i === 0 ? "origin" : "-1",
               borderColor: palette[i % palette.length], backgroundColor: alpha(palette[i % palette.length], "33"), pointRadius: 0, tension: 0.2 };
           });
         } else {

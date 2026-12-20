@@ -169,10 +169,20 @@ func TestNightTodoCards(t *testing.T) {
 			t.Errorf("bandeau de la nuit : %q absent", want)
 		}
 	}
+	if !strings.Contains(body, `<span class="badge sev-critique">1 poste(s) en défaut</span>`) {
+		t.Error("bandeau de la nuit : un poste en échec doit être en rouge (critique)")
+	}
+	// Chaque ligne de « à traiter » propose une action.
+	if li, act := strings.Count(todo, "<li>"), strings.Count(todo, `class="todo-act"`); li < 2 || li != act {
+		t.Errorf("à traiter : %d ligne(s), %d lien(s) d'action\n%s", li, act, todo)
+	}
+	if !strings.Contains(todo, `href="/buckets/acme-srv02#usage"`) {
+		t.Errorf("à traiter : lien vers l'usage absent\n%s", todo)
+	}
 	if !strings.Contains(todo, "Échec ou absente") || !strings.Contains(todo, `href="/buckets/acme-srv02"`) || strings.Contains(todo, `href="/buckets/acme-srv01"#`) {
 		t.Errorf("à traiter : poste en échec absent\n%s", todo)
 	}
-	if !strings.Contains(body, `<a class="card-title" href="/clients/acme">acme</a> <span class="muted">Acme SARL</span><span class="badge sev-haute">1 en échec</span>`) {
+	if !strings.Contains(body, `<a class="card-title" href="/clients/acme">acme</a> <span class="muted">Acme SARL</span><span class="badge sev-critique">1 en échec</span>`) {
 		t.Error("carte du client absente ou mal marquée")
 	}
 	if !strings.Contains(body, `class="band band-sm"`) {
@@ -202,7 +212,7 @@ func TestNightTodoCards(t *testing.T) {
 	if n := strings.Count(body, `<a href="#onglet-`); n != 6 {
 		t.Errorf("onglets : %d", n)
 	}
-	for _, id := range []string{"onglet-etat", "onglet-reglages", "onglet-poste", "onglet-fiche", "onglet-usage", "onglet-historique", "sauvegarde", "cles", "fiche", "retirer"} {
+	for _, id := range []string{"onglet-etat", "onglet-reglages", "onglet-poste", "onglet-fiche", "onglet-usage", "onglet-historique", "sauvegarde", "cles", "fiche", "retirer", "ecarts", "usage"} {
 		if !strings.Contains(body, `id="`+id+`"`) {
 			t.Errorf("ancre %s absente", id)
 		}

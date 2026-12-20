@@ -173,7 +173,7 @@ func hcCellOf(p jobs.HCPoste) hcCell {
 			c.Detail = "attendue le " + dateTimeFR(st.NextPing) + ", " + lastPing
 		}
 	case jobs.HCDown:
-		c.Label, c.Class, c.Detail = "Échec ou absente", "badge sev-haute", lastPing
+		c.Label, c.Class, c.Detail = "Échec ou absente", "badge sev-critique", lastPing
 	case jobs.HCPaused:
 		c.Label, c.Class, c.Detail = "En pause", "badge muted", lastPing
 	case jobs.HCNew:

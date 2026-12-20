@@ -75,7 +75,7 @@ func todoOf(rows []bucketRow, alerts []jobs.Alert) []todoItem {
 	for _, r := range rows {
 		if r.HC.Fault() {
 			out = append(out, todoItem{Class: r.HC.Class, Label: r.HC.Label, Bucket: r.Name,
-				Text: "dernière sauvegarde : " + r.HC.Detail, Link: "/buckets/" + r.Name + "#sauvegarde", LinkText: "Dernière sauvegarde"})
+				Text: "dernière sauvegarde : " + r.HC.Detail, Link: "/buckets/" + r.Name + "#sauvegarde", LinkText: "état de la sauvegarde"})
 		}
 	}
 	for _, a := range alerts {
@@ -157,7 +157,7 @@ func (s *Server) clientCards(ctx context.Context, rows []bucketRow, configured b
 		case !configured || c.HC.Untracked == c.Postes:
 			c.Label, c.Class = "non suivi", "badge muted"
 		case c.HC.Down > 0:
-			c.Label, c.Class = fmt.Sprintf("%d en échec", c.HC.Down), "badge sev-haute"
+			c.Label, c.Class = fmt.Sprintf("%d en échec", c.HC.Down), "badge sev-critique"
 		case c.HC.Late > 0:
 			c.Label, c.Class = fmt.Sprintf("%d en retard", c.HC.Late), "badge sev-moyenne"
 		case c.HC.OK == c.Postes:
