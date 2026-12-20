@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"image"
@@ -16,8 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/E-C-G/kura-agent/pkg/pra"
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/poste"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
 )
@@ -504,5 +508,147 @@ func TestBackups(t *testing.T) {
 	r, _ = Build(ctx, st, "acme", november, december)
 	if b := r.Buckets[0].Backups; b == nil || b.Read != 0 || b.Unread != 15 {
 		t.Fatalf("nas01 lié sans relevé : %+v", b)
+	}
+}
+
+// signingKey : clé de signature du bucket, mise en service à la date at.
+func signingKey(t *testing.T, st *store.Store, bucket string, at time.Time) (ed25519.PrivateKey, string) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	fp := pra.Fingerprint(pub)
+	st.SetClock(func() time.Time { return at })
+	defer st.SetClock(func() time.Time { return december })
+	if err := st.AddSigningKey(ctx, store.SigningKey{Fingerprint: fp, Bucket: bucket, PublicKey: pra.PublicKeyText(pub), Origin: store.SigningFromSigning}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ActivateSigningKey(ctx, bucket, fp); err != nil {
+		t.Fatal(err)
+	}
+	return priv, fp
+}
+
+// certify : certificat signé d'un test du poste à la date at, gardé en base.
+func certify(t *testing.T, st *store.Store, bucket, host string, k ed25519.PrivateKey, at time.Time, result string) store.Certificate {
+	t.Helper()
+	p := pra.Payload{Number: host + "-" + at.Format("20060102-1504"), IssuedAt: at.Add(10 * time.Minute), RunID: "verify-" + at.Format("2006-01-02_1504"),
+		Result: result, Host: host, Bucket: bucket, Test: pra.Test{StartedAt: at, EndedAt: at.Add(9 * time.Minute), Scheduled: true},
+		RTO: pra.RTO{DurationS: 545, Bytes: 2 * gb, EstimatedFullS: 7500}, Versions: pra.Versions{Agent: "0.27.0"}}
+	data, err := pra.Sign(p, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, err := pra.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := store.Certificate{Digest: pra.Digest(env), Bucket: bucket, RunID: p.RunID, Number: p.Number, Fingerprint: env.Key,
+		Result: result, TestedAt: at, IssuedAt: p.IssuedAt, Signed: data}
+	if err := st.AddCertificate(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestRestore(t *testing.T) {
+	st := fixture(t)
+	ctx := context.Background()
+	r, _ := Build(ctx, st, "acme", november, december)
+	for _, l := range []fiche.Lang{fiche.FR, fiche.EN} {
+		if txt := docText(r.Doc(ForClient, l, Issue{})); !strings.Contains(txt, pick(l, "Aucun poste de ce client n'a de clé de signature", "None of this client's machines has a signing key")) {
+			t.Fatalf("%s : sans clé de signature, « non suivi par la console » attendu", l)
+		}
+	}
+	// srv01 : clé en service le 1er octobre ; tests certifiés le 20 octobre, les 5 et
+	// 18 novembre (partiel), et le 3 décembre (après le mois : ne compte pas).
+	k, _ := signingKey(t, st, "acme-srv01", time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC))
+	certify(t, st, "acme-srv01", "SRV01", k, time.Date(2026, 10, 20, 2, 0, 0, 0, time.UTC), pra.ResultOK)
+	certify(t, st, "acme-srv01", "SRV01", k, time.Date(2026, 11, 5, 2, 0, 0, 0, time.UTC), pra.ResultOK)
+	last := certify(t, st, "acme-srv01", "SRV01", k, time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC), pra.ResultPartial)
+	after := time.Date(2026, 12, 3, 2, 0, 0, 0, time.UTC)
+	certify(t, st, "acme-srv01", "SRV01", k, after, pra.ResultOK)
+	// nas01 : clé en service le 20 novembre, aucun certificat (seuil de 90 jours pas atteint).
+	signingKey(t, st, "acme-nas01", time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
+	r, _ = Build(ctx, st, "acme", november, after.Add(time.Hour))
+	nas, srv := r.Buckets[0].Restore, r.Buckets[1].Restore
+	if srv == nil || srv.Last == nil || srv.Last.Digest != last.Digest || srv.InMonth != 2 || srv.Stale || srv.NoCert || srv.RTO == nil || srv.StaleDays != 90 {
+		t.Fatalf("srv01 : %+v", srv)
+	}
+	if nas == nil || nas.Last != nil || nas.NoCert || nas.KeySince.IsZero() {
+		t.Fatalf("nas01 : %+v", nas)
+	}
+	for _, l := range []fiche.Lang{fiche.FR, fiche.EN} {
+		client := docText(r.Doc(ForClient, l, Issue{}))
+		for _, want := range []string{pick(l, "18 nov. 2026", "18 Nov 2026"), pick(l, "partiel", "partial"), last.Number, "9 min 05 s",
+			pick(l, "durée mesurée sur un échantillon de 2,00 Go ; restauration complète estimée à 2 h 05 min au même débit (estimation)",
+				"duration measured on a sample of 2.00 GB; full restore estimated at 2 h 05 min at the same rate (estimate)"),
+			pick(l, "srv01 : dernier test de restauration partiel", "srv01 : last restore test partial"),
+			pick(l, "aucun test certifié (poste équipé depuis le 20 nov. 2026)", "no certified test (machine equipped since 20 Nov 2026)")} {
+			if !strings.Contains(client, want) {
+				t.Errorf("%s : %q absent de la version client", l, want)
+			}
+		}
+		if strings.Contains(client, last.Digest[:16]) {
+			t.Errorf("%s : empreinte du certificat dans la version client", l)
+		}
+		if internal := docText(r.Doc(Internal, l, Issue{})); !strings.Contains(internal, last.Digest[:16]) {
+			t.Errorf("%s : empreinte du certificat absente de la version interne", l)
+		}
+	}
+	// Test planifié tous les 7 jours (modèle de départ) : seuil de 14 jours ; vu fin
+	// novembre, le test du 18 n'est pas trop ancien ; fin octobre, celui du 20 non plus.
+	b, _ := st.Bucket(ctx, "acme-srv01")
+	if err := st.SavePosteConfig(ctx, "acme-srv01", store.PlatformWindows, poste.Template(b)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = Build(ctx, st, "acme", november, december)
+	if srv := r.Buckets[1].Restore; srv.StaleDays != 14 || srv.Stale {
+		t.Fatalf("seuil de 14 jours : %+v", srv)
+	}
+	r, _ = Build(ctx, st, "acme", Month{2026, time.October}, december)
+	if srv := r.Buckets[0].Restore; srv == nil || srv.Last == nil || srv.InMonth != 1 || srv.Stale || !srv.Last.TestedAt.Equal(time.Date(2026, 10, 20, 2, 0, 0, 0, time.UTC)) {
+		t.Fatalf("octobre : %+v", srv)
+	}
+	r, _ = Build(ctx, st, "acme", Month{2026, time.September}, december)
+	for _, br := range r.Buckets {
+		if br.Restore != nil {
+			t.Fatalf("septembre, avant la clé : %+v", br.Restore)
+		}
+	}
+	// Seuil dépassé : point à voir dans la synthèse.
+	st2 := fixture(t)
+	k2, _ := signingKey(t, st2, "acme-srv01", time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC))
+	b2, _ := st2.Bucket(ctx, "acme-srv01")
+	if err := st2.SavePosteConfig(ctx, "acme-srv01", store.PlatformWindows, poste.Template(b2)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = Build(ctx, st2, "acme", november, december)
+	if srv := r.Buckets[1].Restore; srv == nil || !srv.NoCert {
+		t.Fatalf("clé depuis août sans certificat : %+v", srv)
+	}
+	if txt := docText(r.Doc(ForClient, fiche.FR, Issue{})); !strings.Contains(txt, "srv01 : aucun test de restauration certifié") {
+		t.Fatal("« aucun test de restauration certifié » absent de la synthèse")
+	}
+	old := certify(t, st2, "acme-srv01", "SRV01", k2, time.Date(2026, 11, 2, 2, 0, 0, 0, time.UTC), pra.ResultOK)
+	r, _ = Build(ctx, st2, "acme", november, december)
+	if srv := r.Buckets[1].Restore; !srv.Stale {
+		t.Fatalf("test du 2 novembre, seuil 14 jours : trop ancien attendu, %+v", srv)
+	}
+	if txt := docText(r.Doc(ForClient, fiche.FR, Issue{})); !strings.Contains(txt, "srv01 : dernier test de restauration certifié le 2 nov. 2026, plus ancien que le seuil de 14 jours") {
+		t.Fatal("« trop ancien » absent de la synthèse")
+	}
+	// Clé révoquée : ses certificats n'ont plus de valeur.
+	if err := st2.RevokeSigningKey(ctx, "acme-srv01", old.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = Build(ctx, st2, "acme", november, december)
+	if srv := r.Buckets[1].Restore; srv == nil || srv.Last != nil || srv.Revoked != 1 {
+		t.Fatalf("clé révoquée : %+v", srv)
+	}
+	if txt := docText(r.Doc(Internal, fiche.FR, Issue{})); !strings.Contains(txt, "1 certificat(s) écarté(s), signé(s) par une clé de signature révoquée") {
+		t.Fatal("certificat écarté non signalé en version interne")
 	}
 }

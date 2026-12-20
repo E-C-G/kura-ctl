@@ -18,7 +18,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
-| EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
+| EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) ; dernier test de restauration par poste d'après les certificats de PRA importés (date, résultat, numéro du certificat, durée, tests du mois, « trop ancien ») | **fait** (lots 1 à 3) |
 | EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » ; PDF de chaque certificat (en-tête de l'entreprise, réglages du bucket, encadré « Vérification ») avec le certificat signé en pièce jointe | **fait** (lots 2 à 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
 
@@ -484,7 +484,7 @@ création du paquet ; sans lui, le test ne fait qu'un signal sur le check de la 
 n'alerte pas s'il cesse. Un job chiffré n'est contrôlé qu'en structure (avertissement à
 l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. La console lit la
 fréquence de chaque poste (`poste.VerifyOf`) et le résultat des tests par les certificats de PRA
-importés (voir [Certificats de PRA](#certificats-de-pra-evo-22)) ; le rapport mensuel les reprendra
+importés (voir [Certificats de PRA](#certificats-de-pra-evo-22)) ; le rapport mensuel les reprend
 (EVO-13, lot 3). Avec
 `verify.certificate: true` (kura-agent 0.27, actif dans le modèle de départ), chaque test
 planifié réussi ou partiel produit un certificat de PRA signé par la clé du poste.
@@ -817,9 +817,8 @@ produit ses rapports et liste ceux déjà produits.
 « tout est en ordre » ou les points à voir) ; espace sauvegardé par bucket (début et fin du mois,
 moyenne, objets, courbe jour par jour dessinée en traits) ; activité (envoyé, téléchargé) ;
 protection (versioning, Object Lock et rétention, conformité au modèle, dernière fiche de
-restauration remise) ; sauvegardes réussies par poste ; montant du mois si un prix est réglé. Le
-dernier test de restauration affiche « non suivi par la console » : il viendra avec EVO-22
-(lot 3).
+restauration remise) ; sauvegardes réussies par poste ; dernier test de restauration par poste ;
+montant du mois si un prix est réglé.
 
 **Sauvegardes réussies** (lot 2, d'après l'état des postes d'EVO-05) : pour chaque poste lié à
 un check healthchecks, le nombre de jours du mois avec au moins une sauvegarde réussie sur le
@@ -829,11 +828,26 @@ déverrouillée : un jour non relevé ne compte ni en réussite ni en échec. Un
 aucun check affiche « non suivi par la console » ; un poste avec des jours sans réussite est un
 point à voir dans la synthèse.
 
+**Dernier test de restauration** (lot 3, d'après les certificats de PRA importés, voir
+[Certificats de PRA](#certificats-de-pra-evo-22)) : pour chaque poste, le dernier test certifié
+avant la fin du mois (date, résultat réussi ou partiel, numéro du certificat, durée du test),
+le nombre de tests certifiés pendant le mois, et une ligne « durée mesurée sur un échantillon de
+X ; restauration complète estimée à Y au même débit (estimation) ». Points à voir dans la
+synthèse : dernier test partiel ; dernier test **trop ancien** à la fin du mois (plus que la
+fréquence du test du poste plus 7 jours, ou 90 jours sans test planifié, le seuil des alertes de
+la vue d'ensemble) ; **aucun test certifié** alors que le poste a une clé de signature en service
+depuis plus que ce seuil. Un certificat signé par une clé révoquée n'a plus de valeur : il est
+écarté (compté en version interne). Un poste sans clé de signature ni certificat affiche « non
+suivi par la console ». Le seuil suit la configuration du poste enregistrée aujourd'hui, pas
+celle du mois couvert ; un certificat importé après coup pour un test du mois change le rapport
+(« version 2 » s'il est produit à nouveau).
+
 **Version interne**, qui ne sort pas de chez vous (mention « Document interne, ne pas
 transmettre au client » en haut de chaque page) : la même chose, plus le coût Wasabi estimé du
 client (avec sa part du minimum d'1 To quand le compte est sous ce seuil), la marge, le
 supprimé encore facturé, les clés des postes (identifiants tronqués, dernière utilisation
-connue, clés à révoquer) et les notes de poste. Sans prix de vente, elle signale « prix de
+connue, clés à révoquer), les notes de poste, l'empreinte du dernier certificat de PRA et les
+certificats écartés (clé révoquée). Sans prix de vente, elle signale « prix de
 vente non réglé ».
 
 **Calculs.**

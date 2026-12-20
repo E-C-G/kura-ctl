@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/E-C-G/kura-agent/pkg/pra"
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
 	"github.com/E-C-G/kura-ctl/internal/store"
@@ -150,6 +151,18 @@ func (r Report) Points(l fiche.Lang) []string {
 		if bk := b.Backups; bk != nil && bk.Read > bk.SuccessDays {
 			out = append(out, posteName(b)+" : "+fmt.Sprintf(pick(l, "%s sans sauvegarde réussie", "%s without a successful backup"), daysText(l, bk.Read-bk.SuccessDays)))
 		}
+		if rs := b.Restore; rs != nil {
+			switch {
+			case rs.Stale:
+				out = append(out, posteName(b)+" : "+fmt.Sprintf(pick(l, "dernier test de restauration certifié le %s, plus ancien que le seuil de %s",
+					"last certified restore test on %s, older than the %s threshold"), date(l, rs.Last.TestedAt), daysText(l, rs.StaleDays)))
+			case rs.NoCert:
+				out = append(out, posteName(b)+" : "+pick(l, "aucun test de restauration certifié", "no certified restore test"))
+			}
+			if rs.Last != nil && rs.Last.Result == pra.ResultPartial {
+				out = append(out, posteName(b)+" : "+pick(l, "dernier test de restauration partiel", "last restore test partial"))
+			}
+		}
 	}
 	return out
 }
@@ -199,6 +212,96 @@ func (r Report) backupsSection(d *fiche.Doc, l fiche.Lang) {
 		pick(l, "Dernière réussite", "Last success"), pick(l, "Plus long trou", "Longest gap"), pick(l, "Jours non relevés", "Days not read")}, rows)
 	s.para(pick(l, "Chaque jour où la console a relevé l'état des postes, elle note si au moins une sauvegarde a réussi. Un jour non relevé (console fermée) ne compte ni en réussite ni en échec ; le plus long trou compte les jours relevés consécutifs sans réussite.",
 		"Each day the console reads the machines' status, it notes whether at least one backup succeeded. A day not read (console closed) counts neither as a success nor as a failure; the longest gap counts consecutive days read without a success."))
+}
+
+// restoreSection : dernier test de restauration par poste (lot 3), d'après les
+// certificats de PRA importés et vérifiés par la console (EVO-22).
+func (r Report) restoreSection(d *fiche.Doc, v Variant, l fiche.Lang) {
+	s := add(d, "restauration", pick(l, "Dernier test de restauration", "Last restore test"))
+	var rows [][]string
+	var notes []string
+	tracked := false
+	for _, b := range r.Buckets {
+		rs := b.Restore
+		if rs == nil {
+			rows = append(rows, []string{posteName(b), b.Name, pick(l, "non suivi par la console", "not tracked by the console"), "", "", "", ""})
+			continue
+		}
+		tracked = true
+		if v == Internal && rs.Revoked > 0 {
+			notes = append(notes, posteName(b)+" : "+fmt.Sprintf(pick(l, "%d certificat(s) écarté(s), signé(s) par une clé de signature révoquée", "%d certificate(s) set aside, signed by a revoked signing key"), rs.Revoked))
+		}
+		c := rs.Last
+		if c == nil {
+			state := pick(l, "aucun test certifié", "no certified test")
+			if !rs.KeySince.IsZero() && !rs.NoCert {
+				state += fmt.Sprintf(pick(l, " (poste équipé depuis le %s)", " (machine equipped since %s)"), date(l, rs.KeySince))
+			}
+			rows = append(rows, []string{posteName(b), b.Name, state, "—", "—", "—", "0"})
+			continue
+		}
+		when := date(l, c.TestedAt)
+		if rs.Stale {
+			when += pick(l, " (trop ancien)", " (too old)")
+		}
+		duration := "—"
+		if rto := rs.RTO; rto != nil {
+			duration = durationText(l, rto.DurationS)
+			if rto.Bytes > 0 {
+				note := fmt.Sprintf(pick(l, "durée mesurée sur un échantillon de %s", "duration measured on a sample of %s"), size(l, float64(rto.Bytes)))
+				if rto.EstimatedFullS > 0 {
+					note += fmt.Sprintf(pick(l, " ; restauration complète estimée à %s au même débit (estimation)", "; full restore estimated at %s at the same rate (estimate)"), durationText(l, rto.EstimatedFullS))
+				}
+				notes = append(notes, posteName(b)+" : "+note)
+			}
+		}
+		ref := c.Number
+		if v == Internal {
+			ref += pick(l, " (empreinte ", " (fingerprint ") + shortDigest(c.Digest) + ")"
+		}
+		rows = append(rows, []string{posteName(b), b.Name, when, resultText(l, c.Result), ref, duration, fmt.Sprintf("%d", rs.InMonth)})
+	}
+	if !tracked {
+		s.para(NotTracked(l) + " " + pick(l, "Aucun poste de ce client n'a de clé de signature des certificats de test de restauration.", "None of this client's machines has a signing key for restore test certificates."))
+		return
+	}
+	s.table([]string{pick(l, "Poste", "Machine"), "Bucket", pick(l, "Dernier test certifié", "Last certified test"), pick(l, "Résultat", "Result"),
+		pick(l, "Certificat", "Certificate"), pick(l, "Durée du test", "Test duration"), pick(l, "Tests du mois", "Tests this month")}, rows)
+	s.list(notes...)
+	s.para(pick(l, "Chaque test de restauration réussi ou partiel produit sur le poste un certificat signé par la clé de ce poste ; la console vérifie la signature avant de l'enregistrer. Le test relit un échantillon des sauvegardes : il prouve que les données se restaurent, sans remplacer un audit sur place. Un test est trop ancien quand il dépasse la fréquence prévue du test plus 7 jours, ou 90 jours sans test planifié.",
+		"Each successful or partial restore test produces on the machine a certificate signed with that machine's key; the console checks the signature before recording it. The test reads back a sample of the backups: it proves the data can be restored, without replacing an on-site audit. A test is too old when it exceeds the planned test frequency plus 7 days, or 90 days without a scheduled test."))
+}
+
+func resultText(l fiche.Lang, r string) string {
+	switch r {
+	case pra.ResultOK:
+		return pick(l, "réussi", "successful")
+	case pra.ResultPartial:
+		return pick(l, "partiel", "partial")
+	}
+	return r
+}
+
+// durationText : durée lisible (« 2 h 05 min », « 45 s »).
+func durationText(l fiche.Lang, seconds float64) string {
+	dur := time.Duration(seconds * float64(time.Second)).Round(time.Second)
+	switch {
+	case dur < time.Minute:
+		return fmt.Sprintf("%d s", int(dur.Seconds()))
+	case dur < time.Hour:
+		return fmt.Sprintf("%d min %02d s", int(dur.Minutes()), int(dur.Seconds())%60)
+	case dur < 48*time.Hour:
+		return fmt.Sprintf("%d h %02d min", int(dur.Hours()), int(dur.Minutes())%60)
+	}
+	return fmt.Sprintf(pick(l, "%d j %d h", "%d d %d h"), int(dur.Hours())/24, int(dur.Hours())%24)
+}
+
+// shortDigest : début de l'empreinte du certificat, assez pour le retrouver.
+func shortDigest(d string) string {
+	if len(d) > 16 {
+		return d[:16] + "…"
+	}
+	return d
 }
 
 func missingText(l fiche.Lang, n int) string {
@@ -405,8 +508,7 @@ func (r Report) Doc(v Variant, l fiche.Lang, is Issue) fiche.Doc {
 
 	// 5. et 6. : lots 2 et 3 (EVO-05, EVO-22).
 	r.backupsSection(&d, l)
-	add(&d, "restauration", pick(l, "Dernier test de restauration", "Last restore test")).para(NotTracked(l) + " " +
-		pick(l, "Les certificats de test de restauration ne sont pas encore importés dans la console.", "Restore test certificates are not yet imported into the console."))
+	r.restoreSection(&d, v, l)
 
 	// 7. Montant du mois.
 	if a := r.Amount; a != nil {
