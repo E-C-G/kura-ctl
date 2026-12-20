@@ -1,11 +1,17 @@
 package web
 
 import (
+	"context"
 	"io/fs"
+	"net/url"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/store"
 )
 
 // Refonte graphique (EVO-35) : couleurs dans les variables, gabarits sans style ni script en
@@ -89,7 +95,8 @@ func TestCrumbsOf(t *testing.T) {
 		{"buckets", "acme-srv01", []crumb{{"Buckets", "/buckets"}, {Label: "acme-srv01"}}},
 		{"buckets", "Retirer du suivi · acme-srv01", []crumb{{"Buckets", "/buckets"}, {"acme-srv01", "/buckets/acme-srv01"}, {Label: "Retirer du suivi"}}},
 		{"buckets", "Paquet de acme-srv01", []crumb{{"Buckets", "/buckets"}, {"acme-srv01", "/buckets/acme-srv01"}, {Label: "Paquet"}}},
-		{"reports", "acme", []crumb{{"Rapports", "/rapports"}, {Label: "acme"}}},
+		{"clients", "acme", []crumb{{"Clients", "/clients"}, {Label: "acme"}}},
+		{"clients", "Clients", nil},
 		{"", "Déverrouiller", nil},
 	} {
 		if got := crumbsOf(c.nav, c.title); !reflect.DeepEqual(got, c.want) {
@@ -126,5 +133,99 @@ func TestLayout(t *testing.T) {
 	}
 	if strings.Contains(body, `class="crumbs"`) {
 		t.Error("fil d'Ariane sur une page de menu")
+	}
+}
+
+// TestNightTodoCards : bandeau de la nuit, « à traiter » et cartes clients (lot 2), page
+// Clients et page du client, onglets de la page du bucket sans script (lot 3).
+func TestNightTodoCards(t *testing.T) {
+	hn := newHarness(t)
+	hc := newFakeHC(t)
+	hn.srv.HCClient, hn.srv.HCEvery = hc.ts.Client(), time.Hour
+	hn.do("POST", "/setup", setupForm("un mot de passe solide", "SECRET"), nil)
+	tok := hn.csrf("/buckets")
+	imp := url.Values{"csrf": {tok}, "bucket": {"acme-srv01"}, "client_code": {"acme"}, "client_name": {"Acme SARL"}, "poste": {"SRV01"}}
+	expectRedirect(t, hn.do("POST", "/buckets/import", imp, nil), "/buckets/acme-srv01")
+	ctx := context.Background()
+	if err := hn.st.ImportBucket(ctx, store.Bucket{Name: "acme-srv02", Region: "eu-central-1", ClientCode: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	now := hn.now()
+	hc.set("acme-srv01", "up", now.Add(-8*time.Hour))
+	hc.set("acme-srv02", "down", now.Add(-30*time.Hour))
+	tok = hn.csrf("/settings")
+	ro := hcForm(tok, hcROKey)
+	ro.Set("base", hc.ts.URL)
+	expectRedirect(t, hn.do("POST", "/settings/healthchecks", ro, nil), "/settings")
+	if err := hn.hcPoll(); err != nil {
+		t.Fatal(err)
+	}
+
+	body := hn.do("GET", "/", nil, nil).Body.String()
+	_, todo, _ := strings.Cut(body, `id="a-traiter"`)
+	todo, _, _ = strings.Cut(todo, "</section>")
+	for _, want := range []string{`class="night tone-crit"`, ">1/2</text>", "1 poste(s) en défaut", `stroke-dasharray="81.68 163.36"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("bandeau de la nuit : %q absent", want)
+		}
+	}
+	if !strings.Contains(todo, "Échec ou absente") || !strings.Contains(todo, `href="/buckets/acme-srv02"`) || strings.Contains(todo, `href="/buckets/acme-srv01"#`) {
+		t.Errorf("à traiter : poste en échec absent\n%s", todo)
+	}
+	if !strings.Contains(body, `<a class="card-title" href="/clients/acme">acme</a> <span class="muted">Acme SARL</span><span class="badge sev-haute">1 en échec</span>`) {
+		t.Error("carte du client absente ou mal marquée")
+	}
+	if !strings.Contains(body, `class="band band-sm"`) {
+		t.Error("bande des 30 jours absente de la carte")
+	}
+	// Tableau réduit à 6 colonnes ; région et objets passent dans la page du bucket.
+	_, table, _ := strings.Cut(body, "<h2>Buckets</h2>")
+	head, _, _ := strings.Cut(table, "</thead>")
+	if n := len(regexp.MustCompile(`<th[ >]`).FindAllString(head, -1)); n != 6 {
+		t.Errorf("colonnes du tableau : %d", n)
+	}
+
+	body = hn.do("GET", "/clients", nil, nil).Body.String()
+	if !strings.Contains(body, `href="/clients" class="on" aria-current="page"`) || !strings.Contains(body, `href="/clients/acme"`) {
+		t.Error("page Clients : menu ou carte absents")
+	}
+	body = hn.do("GET", "/clients/acme", nil, nil).Body.String()
+	for _, want := range []string{`<a href="/clients">Clients</a>`, `href="/buckets/acme-srv02"`, `id="prix"`, `id="rapports"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page du client : %q absent", want)
+		}
+	}
+
+	// Page du bucket : six onglets, toutes les sections dans la page (sans script, elles
+	// s'affichent l'une sous l'autre), ancres gardées.
+	body = hn.do("GET", "/buckets/acme-srv02", nil, nil).Body.String()
+	if n := strings.Count(body, `<a href="#onglet-`); n != 6 {
+		t.Errorf("onglets : %d", n)
+	}
+	for _, id := range []string{"onglet-etat", "onglet-reglages", "onglet-poste", "onglet-fiche", "onglet-usage", "onglet-historique", "sauvegarde", "cles", "fiche", "retirer"} {
+		if !strings.Contains(body, `id="`+id+`"`) {
+			t.Errorf("ancre %s absente", id)
+		}
+	}
+	if strings.Contains(body, " hidden") {
+		t.Error("section cachée sans script")
+	}
+	if !strings.Contains(body, `<ul class="bstate"`) || !strings.Contains(body, "Échec ou absente") {
+		t.Error("en-tête d'état du bucket")
+	}
+}
+
+func TestMergeBands(t *testing.T) {
+	a := []jobs.HCBandDay{{Day: "d1", Kind: jobs.DayOK}, {Day: "d2", Kind: jobs.DayOK}, {Day: "d3", Kind: jobs.DayBefore}}
+	b := []jobs.HCBandDay{{Day: "d1", Kind: jobs.DayFail}, {Day: "d2", Kind: jobs.DayOK}, {Day: "d3", Kind: jobs.DayUnread}}
+	got, ok := mergeBands([][]jobs.HCBandDay{a, b})
+	if got[0].Kind != jobs.DayFail || got[1].Kind != jobs.DayOK || got[2].Kind != jobs.DayUnread || ok != 1 {
+		t.Fatalf("%+v %d", got, ok)
+	}
+	if got[1].Title != "d2 : 2 poste(s) sur 2 avec une sauvegarde réussie" {
+		t.Fatalf("titre : %q", got[1].Title)
+	}
+	if b, n := mergeBands(nil); b != nil || n != 0 {
+		t.Fatal("bande sans poste suivi")
 	}
 }

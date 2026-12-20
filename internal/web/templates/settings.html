@@ -74,9 +74,10 @@
   {{with .Data.LogoURI}}<p><img src="{{.}}" alt="Logo réglé" class="sheet-logo"></p>
   <label class="check"><input type="checkbox" name="remove_logo" value="1"> Retirer le logo</label>{{end}}
   <label>Logo (PNG ou JPEG, 500 Ko au plus){{if .Data.LogoURI}} : en choisir un autre pour le remplacer{{end}}<input type="file" name="logo" accept="image/png,image/jpeg"></label>
+  <label class="check"><input type="checkbox" name="kura_brand" value="1"{{if not $c.NoBrand}} checked{{end}}> Petite marque « Sauvegarde Kura » en haut à droite des PDF</label>
   <button>Enregistrer</button>
 </form>
-<p class="hint">En haut de chaque page des rapports mensuels. Chaque champ est facultatif ; sans logo, l'en-tête est en texte seul. Le logo est gardé dans la base.</p>
+<p class="hint">En haut de chaque page des rapports mensuels. Chaque champ est facultatif ; sans logo, l'en-tête est en texte seul. Le logo est gardé dans la base. La marque « Sauvegarde Kura » figure aussi sur les fiches et les consignes : la décocher pour remettre des documents à votre seul nom.</p>
 </section>
 <section class="narrow">
 <h2>Mot de passe maître</h2>

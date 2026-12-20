@@ -206,6 +206,77 @@ p.chart-empty { background: var(--panel); border: 1px dashed var(--line-strong);
 .day-unread { background: transparent; border: 1px dashed var(--muted); box-sizing: border-box; }
 .day-before { background: var(--line); opacity: .5; }
 
+/* --- Bandeau « cette nuit » (night) : anneau des postes OK, phrase, relevés, chiffres ------ */
+.night { display: flex; align-items: center; gap: 20px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--info);
+         border-radius: 10px; padding: 14px 18px; margin: 12px 0 16px; }
+.night.tone-ok { border-left-color: var(--ok); } .night.tone-crit { border-left-color: var(--crit); } .night.tone-med { border-left-color: var(--med); }
+.night p { margin: 0 0 4px; }
+.night-main { flex: 1; min-width: 0; }
+.night-title { font-size: 17px; font-weight: 600; }
+.night-title .badge { font-size: 14px; padding: 2px 12px 2px 10px; }
+.ring { width: 72px; height: 72px; flex: none; }
+.ring circle { fill: none; stroke-width: 7; }
+.ring-bg { stroke: var(--line); }
+.ring-fg { stroke: var(--info); stroke-linecap: round; }
+.tone-ok .ring-fg { stroke: var(--ok); } .tone-crit .ring-fg { stroke: var(--crit); } .tone-med .ring-fg { stroke: var(--med); }
+.ring text { fill: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.night-stats { display: grid; grid-template-columns: repeat(2, minmax(130px, auto)); gap: 6px 22px; margin: 0; }
+.night-stats dt { font-size: 12px; color: var(--muted); }
+.night-stats dd { margin: 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.night-stats dd.hint { font-size: 11.5px; font-weight: 400; max-width: 200px; }
+
+/* --- Liste « à traiter » (todo) ------------------------------------------------------------ */
+.todo h2 { display: flex; align-items: center; gap: 8px; }
+.count { display: inline-block; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--infobg); color: var(--info); font-size: 12px; text-align: center; }
+.todo ul { list-style: none; padding: 0; margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: 320px; overflow: auto; }
+.todo li { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.todo li:last-child { border-bottom: 0; }
+.todo li > .badge { flex: none; min-width: 84px; justify-content: flex-start; }
+.todo-text { flex: 1; min-width: 0; }
+.todo-act { flex: none; white-space: nowrap; font-size: 13px; }
+.todo-empty { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0; }
+
+/* --- Cartes (card) : un client ou un poste --------------------------------------------------- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.card header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card header > .badge { margin-left: auto; }
+.card-title { font-weight: 700; font-size: 15px; }
+.card p { margin: 0; }
+.card-stats { display: flex; gap: 18px; margin: 0; flex-wrap: wrap; }
+.card-stats dt { font-size: 11.5px; color: var(--muted); }
+.card-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.band-sm { gap: 2px; margin: 0; flex-wrap: nowrap; }
+.band-sm .day { flex: 1; width: auto; min-width: 3px; height: 14px; }
+.nowrap { white-space: nowrap; }
+ul.plain { list-style: none; padding: 0; }
+.cols-top { align-items: start; }
+.block { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 18px 16px; }
+.block table { border: 0; }
+.bhead { margin-bottom: 8px; }
+.bhead h1 { margin-bottom: 4px; }
+@media (max-width: 1100px) { .night { flex-wrap: wrap; } .night-stats { grid-template-columns: repeat(4, auto); } }
+
+/* --- Page d'un bucket : en-tête d'état (bhead) et onglets (tabs) --------------------------- */
+.bstate { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 6px 0 10px; padding: 10px 14px;
+          background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.bstate li { display: flex; align-items: center; gap: 6px; }
+.bstate-k { font-size: 12px; color: var(--muted); }
+a.badge:hover { text-decoration: none; filter: brightness(.95); }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line-strong); margin: 4px 0 16px; }
+.tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.tabs a:hover { color: var(--text); text-decoration: none; }
+.tabs a.on { color: var(--text); border-bottom-color: var(--brand); font-weight: 600; }
+.tabs .count.crit { background: var(--critbg); color: var(--crit); }
+.tabs .count.med { background: var(--medbg); color: var(--med); }
+.tabpanel[hidden] { display: none; }
+.tabpanel > section:first-child h2, .tabpanel > section:first-of-type > h2:first-child { margin-top: 4px; }
+.anchor { display: block; position: relative; top: -12px; }
+.cols-top > form.write { margin-top: 16px; }
+form.write h3 { margin-top: 0; }
+td.write-cell, tbody tr:hover > td.write-cell { background: var(--writebg); }
+.once { border: 1px solid var(--high); border-left-width: 4px; background: var(--highbg); }
+
 /* --- Fiche de restauration et consigne (EVO-07), rapport mensuel (EVO-13) : pages à imprimer --- */
 .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; }
 .sheet h1 { color: var(--brand); }

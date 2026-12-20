@@ -1,5 +1,4 @@
 {{define "content"}}{{$d := .Data}}
-<p><a href="/buckets/{{$d.Bucket.Name}}">← {{$d.Bucket.Name}}</a></p>
 <h1>Configuration du poste <span class="muted">· {{$d.Bucket.Name}}</span></h1>
 <p class="hint">Le <code>config.yaml</code> de kura-agent pour ce poste, vérifié avec le code même de l'agent. Il part dans le
   paquet d'installation complète ; {{if $d.Saved}}enregistré le {{datetime $d.UpdatedAt}} pour {{$d.Bucket.Platform.Label}}{{else}}pas encore enregistré{{end}}{{if $d.Template}} : modèle de départ ci-dessous pour {{$d.Platform.Label}}, à adapter (sources, horaire, comptes){{if $d.Saved}}, il ne remplace la configuration enregistrée qu'une fois vérifié et enregistré{{end}}{{end}}.</p>

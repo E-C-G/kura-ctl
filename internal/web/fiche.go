@@ -20,6 +20,7 @@ import (
 
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/poste"
+	"github.com/E-C-G/kura-ctl/internal/rapport"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
 )
@@ -248,6 +249,7 @@ func (s *Server) ficheDownload(kind, format string) http.HandlerFunc {
 		case "pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Header().Set("Content-Disposition", `attachment; filename="`+ficheFile(kind, lang, b.Name, day, "pdf")+`"`)
+			d.NoBrand = s.noKuraBrand(ctx)
 			_, _ = w.Write(d.PDF(s.now()))
 		default:
 			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -349,7 +351,11 @@ func (s *Server) clientFiches(w http.ResponseWriter, r *http.Request) {
 	file := fmt.Sprintf("%s-%s-%s.pdf", prefix, fileUnsafe.ReplaceAllString(code, "_"), now.Format("20060102"))
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
-	_, _ = w.Write(fiche.PDFBook(cover.Title, now, append([]fiche.Doc{cover}, docs...)...))
+	book := append([]fiche.Doc{cover}, docs...)
+	for i := range book {
+		book[i].NoBrand = s.noKuraBrand(r.Context())
+	}
+	_, _ = w.Write(fiche.PDFBook(cover.Title, now, book...))
 	var names []string
 	for i, b := range included {
 		s.markIssued(ctx, b, "fiche", docs[i], "recueil PDF du client")
@@ -511,4 +517,10 @@ func (s *Server) editorSubmit(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.Audit(ctx, "réglages", "contact de l'éditeur", store.ResultOK, "imprimé sur les fiches de restauration")
 	s.flash(r, "Contact de l'éditeur enregistré.")
 	redirect(w, r, "/settings")
+}
+
+// noKuraBrand : PDF sans la marque « Sauvegarde Kura » (Réglages › En-tête des rapports).
+func (s *Server) noKuraBrand(ctx context.Context) bool {
+	co, err := rapport.LoadCompany(ctx, s.Store)
+	return err == nil && co.NoBrand
 }

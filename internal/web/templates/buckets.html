@@ -17,7 +17,7 @@
   </table>
   {{end}}
 </section>
-<section>
+<section class="write">
   <h2>Créer un bucket</h2>
   {{if $d.CanCreate}}
   <p class="hint">Un bucket neuf au modèle « sauvegarde standard » : <strong>Object Lock</strong> et versioning à la création (Object Lock ne pourra plus être retiré), rétention par défaut, cycle de vie, utilisateur du poste (sans clé) et stratégie de bucket ; les réglages sont relus, puis le bucket est suivi par la console.</p>
@@ -28,7 +28,7 @@
     <label>Poste<input name="poste" required placeholder="portable01"></label>
     <label>Région<select name="region">{{range $d.Regions}}<option value="{{.Code}}">{{.Code}} · {{.Place}}</option>{{end}}</select></label>
     <label>Nom du bucket<input name="bucket" pattern="[a-z0-9][a-z0-9.\-]{1,57}[a-z0-9]" placeholder="vide : kura-&lt;client&gt;-&lt;poste&gt;"></label>
-    <button>Créer le bucket</button>
+    <button class="btn-write">Créer le bucket</button>
   </form>
   {{else}}<p class="hint">Création indisponible : {{or $d.CreateBlocked "console verrouillée"}}.</p>{{end}}
 </section>

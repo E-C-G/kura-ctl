@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/E-C-G/kura-ctl/internal/fiche"
+	"github.com/E-C-G/kura-ctl/internal/jobs"
 	"github.com/E-C-G/kura-ctl/internal/rapport"
 	"github.com/E-C-G/kura-ctl/internal/store"
 )
@@ -79,7 +80,7 @@ func (s *Server) reportPreview(ctx context.Context, code string, m rapport.Month
 	}
 	ver, _ := s.Store.NextReportVersion(ctx, code, m.String(), string(v))
 	co, _ := rapport.LoadCompany(ctx, s.Store)
-	return rep.Doc(v, l, rapport.Issue{Date: rapport.IssueDay(s.now()), Version: ver, Letterhead: co.Letterhead(l)}), nil
+	return rep.Doc(v, l, rapport.Issue{Date: rapport.IssueDay(s.now()), Version: ver, Letterhead: co.Letterhead(l), NoBrand: co.NoBrand}), nil
 }
 
 // reportPDF : produit le PDF (noté dans report_issued et au journal d'audit).
@@ -133,8 +134,10 @@ type clientView struct {
 	Buckets []store.Bucket
 	Price   store.SalePrice
 	Issued  []store.ReportIssued
-	Month   string   // mois proposé pour produire un rapport
-	HC      hcCounts // dernière sauvegarde des postes suivis (EVO-05)
+	Month   string      // mois proposé pour produire un rapport
+	HC      hcCounts    // dernière sauvegarde des postes suivis (EVO-05)
+	Rows    []bucketRow // buckets suivis, avec leur dernière sauvegarde (EVO-35)
+	Cur     string
 }
 
 func (s *Server) clientPage(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +145,7 @@ func (s *Server) clientPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, "client", view{Title: d.Client.Code, Nav: "reports", Data: d})
+	s.render(w, r, "client", view{Title: d.Client.Code, Nav: "clients", Data: d})
 }
 
 func (s *Server) clientData(w http.ResponseWriter, r *http.Request) (clientView, bool) {
@@ -173,6 +176,16 @@ func (s *Server) clientData(w http.ResponseWriter, r *http.Request) (clientView,
 		}
 	}
 	d.HC = s.hcCountsFor(ctx, tracked)
+	p := s.pricing(ctx)
+	d.Cur = p.Currency
+	if ov, err := jobs.BuildOverview(ctx, s.Store, p, s.now()); err == nil {
+		rows, _ := s.overviewRows(ctx, ov)
+		for _, row := range rows {
+			if row.ClientCode == c.Code {
+				d.Rows = append(d.Rows, row)
+			}
+		}
+	}
 	return d, true
 }
 
@@ -242,7 +255,7 @@ func (s *Server) pricePreviewSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := readPrice(r.PostFormValue, "")
 	if err != nil {
-		s.render(w, r, "client", view{Title: d.Client.Code, Nav: "reports", Error: "Rien n'a été enregistré : " + err.Error() + ".", Data: d})
+		s.render(w, r, "client", view{Title: d.Client.Code, Nav: "clients", Error: "Rien n'a été enregistré : " + err.Error() + ".", Data: d})
 		return
 	}
 	if p.Equal(d.Price) {
@@ -250,7 +263,7 @@ func (s *Server) pricePreviewSubmit(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/clients/"+d.Client.Code)
 		return
 	}
-	s.render(w, r, "client_price", view{Title: d.Client.Code, Nav: "reports", Data: pricePreview{Client: d.Client, Old: d.Price, New: p,
+	s.render(w, r, "client_price", view{Title: d.Client.Code, Nav: "clients", Data: pricePreview{Client: d.Client, Old: d.Price, New: p,
 		OldText: priceSummary(d.Price), NewText: priceSummary(p)}})
 }
 
@@ -265,7 +278,7 @@ func (s *Server) priceApply(w http.ResponseWriter, r *http.Request) {
 	code := d.Client.Code
 	refuse := func(msg string) {
 		_ = s.Store.Audit(ctx, "prix de vente", code, store.ResultError, msg)
-		s.render(w, r, "client", view{Title: code, Nav: "reports", Error: "Rien n'a été enregistré : " + msg, Data: d})
+		s.render(w, r, "client", view{Title: code, Nav: "clients", Error: "Rien n'a été enregistré : " + msg, Data: d})
 	}
 	p, err := readPrice(r.PostFormValue, "")
 	if err != nil {
@@ -288,7 +301,7 @@ func (s *Server) priceApply(w http.ResponseWriter, r *http.Request) {
 	got, err := s.Store.SalePrice(ctx, code)
 	if err != nil || !got.Equal(p) {
 		_ = s.Store.Audit(ctx, "prix de vente", code, store.ResultError, "relecture différente de l'écriture : "+priceSummary(got))
-		s.render(w, r, "client", view{Title: code, Nav: "reports", Error: "Le prix relu diffère de celui écrit : vérifier ci-dessous.", Data: d})
+		s.render(w, r, "client", view{Title: code, Nav: "clients", Error: "Le prix relu diffère de celui écrit : vérifier ci-dessous.", Data: d})
 		return
 	}
 	_ = s.Store.Audit(ctx, "prix de vente", code, store.ResultOK, "avant : "+priceSummary(d.Price)+" ; après : "+priceSummary(got))
@@ -310,7 +323,7 @@ func (s *Server) companySubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := rapport.Company{Name: trim(r, "name"), Address: strings.ReplaceAll(trim(r, "address"), "\r\n", "\n"), Phone: trim(r, "phone"),
-		Email: trim(r, "email"), SIRET: trim(r, "siret"), Web: trim(r, "web")}
+		Email: trim(r, "email"), SIRET: trim(r, "siret"), Web: trim(r, "web"), NoBrand: r.FormValue("kura_brand") != "1"}
 	for label, v := range map[string]string{"raison sociale": c.Name, "adresse": c.Address, "téléphone": c.Phone, "e-mail": c.Email, "SIRET": c.SIRET, "site web": c.Web} {
 		if len(v) > 500 {
 			again(label + " trop long (500 caractères au plus).")

@@ -1,15 +1,25 @@
 {{define "content"}}{{$d := .Data}}
-<p><a href="/rapports">← Rapports</a></p>
+<div class="bhead">
 <h1>{{$d.Client.Code}}{{if and $d.Client.Name (ne $d.Client.Name $d.Client.Code)}} <span class="muted">· {{$d.Client.Name}}</span>{{end}}</h1>
+{{with $d.HC}}{{if .Configured}}<p class="hc-summary">Dernière sauvegarde : <span class="badge ok">{{.OK}} OK</span> {{if .Late}}<span class="badge sev-moyenne">{{.Late}} en retard</span> {{end}}{{if .Down}}<span class="badge sev-haute">{{.Down}} en échec</span> {{end}}{{if .Others}}<span class="muted">{{.Others}} en pause ou nouveau(x)</span> {{end}}{{if .Untracked}}<span class="muted">{{.Untracked}} non suivi(s)</span>{{end}}</p>{{end}}{{end}}
+</div>
 <section>
 <h2>Buckets</h2>
-{{with $d.HC}}{{if .Configured}}<p class="hc-summary">Dernière sauvegarde : <span class="badge ok">{{.OK}} OK</span> {{if .Late}}<span class="badge sev-moyenne">{{.Late}} en retard</span> {{end}}{{if .Down}}<span class="badge sev-haute">{{.Down}} en échec</span> {{end}}{{if .Others}}<span class="muted">{{.Others}} en pause ou nouveau(x)</span> {{end}}{{if .Untracked}}<span class="muted">{{.Untracked}} non suivi(s)</span>{{end}}</p>{{end}}{{end}}
+{{if $d.Rows}}<div class="cards">{{range $d.Rows}}<article class="card">
+  <header><a class="card-title" href="/buckets/{{.Name}}">{{.Name}}</a>{{with .Poste}} <span class="muted">{{.}}</span>{{end}}<span class="{{.HC.Class}}">{{.HC.Label}}</span></header>
+  <p class="hint">{{.HC.Detail}}</p>
+  <dl class="card-stats"><div><dt>Facturé</dt><dd>{{bytes .Last.PaddedBytes}}</dd></div><div><dt>Coût mensuel</dt><dd>{{money .MonthCost $d.Cur}}</dd></div><div><dt>Suivi</dt><dd>depuis le {{date .ImportedAt}}</dd></div></dl>
+  <p class="card-devs">{{range $sev, $n := .BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}{{if .AuditedAt.IsZero}}<span class="muted">pas encore relevé</span>{{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</p>
+</article>{{end}}</div>{{end}}
+{{$removed := false}}{{range $d.Buckets}}{{if not .RemovedAt.IsZero}}{{$removed = true}}{{end}}{{end}}
+{{if or $removed (not $d.Rows)}}
 <table>
   <thead><tr><th>Bucket</th><th>Poste</th><th>Suivi</th></tr></thead>
-  <tbody>{{range $d.Buckets}}<tr><td>{{if .RemovedAt.IsZero}}<a href="/buckets/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td>{{.Poste}}</td><td>{{if .RemovedAt.IsZero}}depuis le {{date .ImportedAt}}{{else}}<span class="muted">retiré le {{date .RemovedAt}}</span>{{end}}</td></tr>{{end}}</tbody>
-</table>
+  <tbody>{{range $d.Buckets}}{{if or (not .RemovedAt.IsZero) (not $d.Rows)}}<tr><td>{{if .RemovedAt.IsZero}}<a href="/buckets/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td>{{.Poste}}</td><td>{{if .RemovedAt.IsZero}}depuis le {{date .ImportedAt}}{{else}}<span class="muted">retiré le {{date .RemovedAt}}</span>{{end}}</td></tr>{{end}}{{end}}</tbody>
+</table>{{end}}
 </section>
-<section class="narrow" id="prix">
+<div class="cols cols-top">
+<section class="block" id="prix">
 <h2>Prix de vente</h2>
 <p class="hint">En euros HT, par mois. Montant du mois = forfait × postes facturés + prix par To × volume moyen du mois, puis le minimum s'il est plus élevé. Un poste est facturé s'il a au moins un bucket suivi pendant le mois. L'un des deux prix peut rester vide ; sans aucun prix, le rapport est produit sans la section montant.</p>
 <form method="post" action="/clients/{{$d.Client.Code}}/prix" autocomplete="off">
@@ -20,7 +30,7 @@
   <button>Aperçu du changement</button>
 </form>
 </section>
-<section id="rapports">
+<section class="block" id="rapports">
 <h2>Rapports</h2>
 <form method="post" action="/rapports/pdf" hx-boost="false" class="inline-form">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="client" value="{{$d.Client.Code}}"><input type="hidden" name="retour" value="client">
@@ -38,4 +48,5 @@
 <p class="hint">La console ne garde pas les PDF : seule leur empreinte est notée. Pour retrouver un rapport, le produire à nouveau (nouvelle version) ou comparer l'empreinte du fichier rangé.</p>
 {{else}}<p class="muted">Aucun rapport produit pour ce client.</p>{{end}}
 </section>
+</div>
 {{end}}

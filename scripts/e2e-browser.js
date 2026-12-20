@@ -37,13 +37,14 @@ const f = process.argv[2];
     await Promise.all([page.waitForNavigation(), page.click('form[action="/settings"] button')]);
     console.log('7. réglages', (await page.textContent('body')).includes('Réglages enregistrés'));
     // Lot 2 : correction de la stratégie, clé du poste, paquet .kura.
-    await page.goto(base + 'buckets/acme-srv01');
+    await page.goto(base + 'buckets/acme-srv01#onglet-reglages');
     await Promise.all([page.waitForNavigation(), page.click('text=Voir et appliquer la stratégie du modèle')]);
     const proposed = await page.textContent('pre.doc >> nth=1');
     console.log('8. aperçu stratégie', proposed.includes('SecureTransport') && !proposed.includes('kura-ctl-admin'));
     await page.fill('input[name=confirm]', 'acme-srv01');
-    await Promise.all([page.waitForNavigation(), page.click('text=Appliquer chez Wasabi')]);
+    await Promise.all([page.waitForNavigation(), page.click('text=Écrire chez Wasabi')]);
     console.log('9. stratégie appliquée', (await page.textContent('body')).includes('appliqué et vérifié par relecture'));
+    await page.goto(base + 'buckets/acme-srv01#cles'); // EVO-35 : clés dans l'onglet « Poste et clés »
     await page.fill('form[action="/buckets/acme-srv01/cles"] input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click('text=Créer une clé et un paquet')]);
     const pw = (await page.textContent('strong.password')).trim();
@@ -54,7 +55,7 @@ const f = process.argv[2];
     await dl.saveAs(file);
     const pk = JSON.parse(fs.readFileSync(file, 'utf8'));
     console.log('11. paquet téléchargé', dl.suggestedFilename(), pk.format, !fs.readFileSync(file, 'utf8').includes('secret-poste'));
-    await page.goto(base + 'buckets/acme-srv01');
+    await page.goto(base + 'buckets/acme-srv01#cles');
     await page.fill('form[action$="/installee"] input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click('text=Confirmer l\'installation')]);
     // Le faux compte n'a jamais vu la clé servir : rien n'est désactivé.
@@ -62,12 +63,12 @@ const f = process.argv[2];
     await page.goto(base + 'buckets/acme-srv01/corriger/strategie');
     console.log('13. stratégie à réappliquer', (await page.textContent('pre.doc >> nth=1')).includes('user/kura-acme-srv01'));
     await page.fill('input[name=confirm]', 'acme-srv01');
-    await Promise.all([page.waitForNavigation(), page.click('text=Appliquer chez Wasabi')]);
+    await Promise.all([page.waitForNavigation(), page.click('text=Écrire chez Wasabi')]);
     console.log('14. stratégie réappliquée', (await page.textContent('body')).includes('appliqué et vérifié par relecture'));
     await page.screenshot({ path: f + '-bucket.png', fullPage: true });
     fs.writeFileSync(f + '.pw', pw);
     // Lot 3 : configuration du poste, paquet d'installation complète, kit zip.
-    await page.goto(base + 'buckets/acme-srv01');
+    await page.goto(base + 'buckets/acme-srv01#onglet-poste');
     await Promise.all([page.waitForNavigation(), page.click('text=Préparer la configuration du poste')]);
     const yaml = await page.inputValue('textarea[name=yaml]');
     console.log('15. modèle de configuration', yaml.includes('bucket: acme-srv01') && yaml.includes('credential:hc-url'));
@@ -96,12 +97,14 @@ const f = process.argv[2];
     await Promise.all([page.waitForNavigation(), page.click('text=Vérifier et enregistrer')]);
     console.log('21. configuration Ubuntu enregistrée', (await page.textContent('body')).includes('Ubuntu 24.04 / Debian 12 (amd64)'));
     // Deux clés au plus chez Wasabi : la plus ancienne est désactivée puis supprimée.
+    await page.goto(base + 'buckets/acme-srv01#cles');
     const old = 'form[action$="/cles/AKIDPOSTE0001/desactiver"]';
     await page.fill(old + ' input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click(old + ' button')]);
     const del = 'form[action$="/cles/AKIDPOSTE0001/supprimer"]';
     await page.fill(del + ' input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click(del + ' button')]);
+    await page.goto(base + 'buckets/acme-srv01#cles');
     await page.fill('input[name=secret-hc-url]', 'https://hc-ping.example/uuid-e2e-linux');
     await page.fill('form:has(input[name=secret-hc-url]) input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click('text=Créer une clé et le kit')]);
@@ -114,10 +117,11 @@ const f = process.argv[2];
     console.log('23. kit Ubuntu téléchargé', ldl.suggestedFilename(), lzip.includes('kura-agent_0.7.0_amd64.deb'), lzip.includes('awscli-exe-linux-x86_64.zip.sig'), !lzip.includes('AWSCLIV2.msi'));
 
     // EVO-07 : fiche de restauration (page imprimable, Markdown, champs du poste).
-    await page.goto(base + 'buckets/acme-srv01');
+    await page.goto(base + 'buckets/acme-srv01#fiche');
     await page.fill('form[action$="/fiche/champs"] input[name=key_holders]', 'AGE-SECRET-KEY-1QQQQ');
     await page.fill('form[action$="/fiche/champs"] input[name=confirm]', 'acme-srv01');
     await Promise.all([page.waitForNavigation(), page.click('text=Enregistrer les champs')]);
+    await page.goto(base + 'buckets/acme-srv01#fiche');
     await page.waitForSelector('main p.flash');
     console.log('24. champ secret refusé', (await page.textContent('main p.flash')).includes("Rien n'a été enregistré"));
     await page.fill('form[action$="/fiche/champs"] input[name=contact_name]', 'Alice Martin');
@@ -126,6 +130,7 @@ const f = process.argv[2];
     await Promise.all([page.waitForNavigation(), page.click('text=Enregistrer les champs')]);
     await page.waitForSelector('main p.flash.ok');
     console.log('25. champs enregistrés', (await page.textContent('main p.flash.ok')).includes('Champs de la fiche enregistrés'));
+    await page.goto(base + 'buckets/acme-srv01#fiche');
     await Promise.all([page.waitForNavigation(), page.click('a.button:text-is("Fiche de restauration")')]);
     const fbody = await page.textContent('article.sheet');
     console.log('26. fiche', fbody.includes('Fiche de restauration · acme-srv01'), fbody.includes('sudo kura-agent restore'), fbody.includes('Alice Martin'));

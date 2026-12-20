@@ -187,6 +187,7 @@ type Doc struct {
 	Footer      string
 	Letterhead  *Letterhead // en-tête de l'entreprise sur chaque page (facultatif)
 	PageNote    string      // mention en gras en haut de chaque page (document interne…)
+	NoBrand     bool        // PDF sans la marque « Sauvegarde Kura » (remise en marque blanche, EVO-35)
 }
 
 // FingerprintShort : empreinte lisible, imprimée dans l'en-tête (16 caractères par

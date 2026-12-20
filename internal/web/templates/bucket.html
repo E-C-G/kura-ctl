@@ -1,13 +1,33 @@
-{{define "content"}}{{$d := .Data}}{{$cur := $d.Pricing.Currency}}
-<div class="head">
-  <h1>{{$d.Name}} <span class="muted">· {{$d.ClientCode}}{{with $d.Poste}} · {{.}}{{end}} · {{$d.Region}}</span></h1>
-  <form method="post" action="/buckets/{{$d.Name}}/audit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Relever les réglages</button></form>
-</div>
+{{define "content"}}{{$d := .Data}}{{$cur := $d.Pricing.Currency}}{{$h := $d.HC}}
+<header class="bhead">
+  <div class="head">
+    <h1>{{$d.Name}} <span class="muted">· {{$d.ClientCode}}{{with $d.Poste}} · {{.}}{{end}} · {{$d.Region}}</span></h1>
+    <form method="post" action="/buckets/{{$d.Name}}/audit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Relever les réglages</button></form>
+  </div>
+  <ul class="bstate" aria-label="État du bucket">
+    <li><span class="bstate-k">Dernière sauvegarde</span> {{if $h.Configured}}<span class="{{$h.Cell.Class}}">{{$h.Cell.Label}}</span>{{else}}<span class="badge muted">non suivi</span>{{end}}</li>
+    <li><span class="bstate-k">Réglages</span> {{if $d.AuditedAt.IsZero}}<span class="badge muted">pas encore relevé</span>{{else}}{{range $sev, $n := $d.BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</li>
+    <li><span class="bstate-k">Clés</span> {{if $d.Head.KeysPending}}<a href="#cles" class="badge sev-moyenne">{{$d.Head.KeysPending}} installation(s) à confirmer</a>{{else if $d.Keys.Keys}}<span class="badge ok">à jour</span>{{else}}<span class="badge muted">aucune</span>{{end}}</li>
+    <li><span class="bstate-k">Fiche</span> {{if $d.Head.FicheStale}}<a href="#fiche" class="badge sev-moyenne">à réimprimer</a>{{else if $d.Fiche.Sheet.Issued}}<span class="badge ok">à jour</span>{{else}}<span class="badge muted">jamais remise</span>{{end}}{{if $d.Head.Custody}} <a href="#fiche" class="badge sev-moyenne">consigne à remettre</a>{{end}}</li>
+    <li><span class="bstate-k">Facturé</span> <strong>{{bytes $d.Last.PaddedBytes}}</strong> <span class="muted">· {{money $d.MonthCost $cur}} / mois</span></li>
+  </ul>
+  {{if $d.Missing}}<p class="flash error">Le dernier relevé n'a pas trouvé ce bucket chez Wasabi. S'il a été supprimé : <a href="/buckets/{{$d.Name}}/retirer">le retirer du suivi</a> (la console vérifie d'abord qu'il n'existe plus).</p>{{end}}
+</header>
 
+<nav class="tabs" aria-label="Sections du bucket">
+  <a href="#onglet-etat">État</a>
+  <a href="#onglet-reglages">Réglages{{with $d.Head.Devs}} <span class="count crit">{{.}}</span>{{end}}</a>
+  <a href="#onglet-poste">Poste et clés{{with $d.Head.KeysPending}} <span class="count med">{{.}}</span>{{end}}</a>
+  <a href="#onglet-fiche">Fiche{{if or $d.Head.FicheStale $d.Head.Custody}} <span class="count med">!</span>{{end}}</a>
+  <a href="#onglet-usage">Usage</a>
+  <a href="#onglet-historique">Historique</a>
+</nav>
+
+<div class="tabpanel" id="onglet-etat" aria-label="État">
+<span id="sauvegarde" class="anchor"></span>
 {{with $d.GrowthAlerts}}<section class="alerts"><ul>{{range .}}<li class="{{sevclass .Severity}}"><span class="badge {{sevclass .Severity}}">{{.Severity}}</span> {{.Message}}</li>{{end}}</ul></section>{{end}}
 
-{{$h := $d.HC}}
-<section id="sauvegarde">
+<section>
   <h2>Dernière sauvegarde</h2>
   {{if not $h.Configured}}<p class="muted">healthchecks non réglé : <a href="/settings#healthchecks">régler la clé en lecture seule</a> pour voir l'état des sauvegardes de ce poste.</p>
   {{else}}
@@ -23,9 +43,6 @@
   {{with $h.Band}}<h3>90 derniers jours <span class="muted">· {{$h.BandOK}} jour(s) avec une sauvegarde réussie</span></h3>
   <div class="band" role="img" aria-label="État des 90 derniers jours">{{range .}}<span class="day day-{{.Kind}}" title="{{.Title}}"></span>{{end}}</div>
   <p class="hint band-legend"><span class="day day-ok"></span> succès <span class="day day-fail"></span> échec <span class="day day-none"></span> rien reçu <span class="day day-unread"></span> non relevé (console fermée) <span class="day day-before"></span> avant le suivi. Un jour compte un succès quand la console voit le dernier signal avancer ce jour-là, check OK (heure de Paris).</p>{{end}}
-  {{with $h.Flips}}<h3>Changements d'état</h3>
-  <table class="kv">{{range .}}<tr><th>{{datetime .At}}</th><td>{{if .Up}}<span class="badge ok">retour à OK</span>{{else}}<span class="badge sev-haute">échec ou absente</span>{{end}}{{with .Since}} <span class="muted">après {{.}}</span>{{end}}</td></tr>{{end}}</table>
-  <p class="hint">Gardés dans la console sans limite ; healthchecks n'en garde que trois mois.</p>{{end}}
   <p class="hint">Le bilan détaillé de chaque sauvegarde reste sur healthchecks : la console n'en lit que l'état. <a href="{{$h.Status.Base}}/" target="_blank" rel="noopener noreferrer">Ouvrir healthchecks</a>{{with $h.Cell.State.Slug}} et chercher le check « {{.}} »{{end}}.</p>
   <form method="post" action="/buckets/{{$d.Name}}/healthchecks" hx-boost="false" class="inline-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="delier">
@@ -52,11 +69,9 @@
   <div class="tile"><span>Coût mensuel estimé (hors minimum du compte)</span><strong>{{money $d.MonthCost $cur}}</strong></div>
 </section>
 
-<section>
-  <h2>Usage sur 12 mois</h2>
-  <canvas class="chart" data-usage="/api/usage?days=365&amp;bucket={{$d.Name}}" height="90"></canvas>
-</section>
+</div>
 
+<div class="tabpanel" id="onglet-reglages" aria-label="Réglages">
 <section class="cols">
   <div>
     <h2>Écarts au modèle « sauvegarde standard »</h2>
@@ -98,13 +113,84 @@
   </table>
   {{end}}
 
+</section>
+<section>
+  <span id="retirer" class="anchor"></span>
+  <h2>Retirer du suivi</h2>
+  {{if not $d.Missing}}<p class="hint">Pour un bucket supprimé chez Wasabi : <a href="/buckets/{{$d.Name}}/retirer">retirer du suivi</a>. La console vérifie d'abord qu'il n'existe plus ; elle ne supprime jamais de bucket.</p>{{end}}
+</section>
+</div>
+
+<div class="tabpanel" id="onglet-poste" aria-label="Poste et clés">
+<section>
   <h2>Configuration du poste</h2>
   <p>{{if not $d.PosteCfg.Saved}}<span class="muted">Aucune configuration préparée dans la console.</span> <a href="/buckets/{{$d.Name}}/poste">Préparer la configuration du poste</a>
     {{else if $d.PosteCfg.Err}}<span class="badge sev-haute">à corriger</span> enregistrée le {{date $d.PosteCfg.UpdatedAt}} · <a href="/buckets/{{$d.Name}}/poste">corriger</a>
     {{else}}<span class="badge ok">prête</span> enregistrée le {{datetime $d.PosteCfg.UpdatedAt}} · {{$d.Platform.Label}} · {{len $d.PosteCfg.Checked.Config.Jobs}} job(s) · <a href="/buckets/{{$d.Name}}/poste">voir ou modifier</a>{{end}}
     {{if $d.PosteCfg.Saved}}{{if $d.PosteCfg.Sync.Pending}} · <span class="badge sev-moyenne">à appliquer sur le poste</span>{{else if not $d.PosteCfg.Sync.Known}} · <span class="muted">version du poste inconnue</span>{{end}} · <a href="/buckets/{{$d.Name}}/poste/importer">importer depuis le poste</a>{{else}} · <a href="/buckets/{{$d.Name}}/poste/importer">ou l'importer depuis le poste</a>{{end}}</p>
 
-  <h2 id="fiche">Fiche de restauration</h2>
+<span id="cles" class="anchor"></span>
+  <h2>Clés du poste</h2>
+  {{with $d.Keys.Error}}<p class="flash error">{{.}}</p>{{end}}
+  {{if $d.Keys.Keys}}
+  <table>
+    <thead><tr><th>Clé</th><th>Secret sur le poste</th><th>Dans la console</th><th>Chez Wasabi</th><th>Dernière utilisation</th><th>Créée</th><th>Actions</th></tr></thead>
+    <tbody>{{range $d.Keys.Keys}}
+    <tr><td><code>{{.ID}}</code><br><span class="hint">{{.UserName}}</span></td><td>{{.CredentialName}}</td>
+      <td>{{if eq .Status "remise"}}remise{{if .DownloadedAt.IsZero}} <span class="sev-haute">(paquet non téléchargé)</span>{{end}}, installation à confirmer
+        {{else if eq .Status "installee"}}<span class="ok">installée</span> le {{date .InstalledAt}}
+        {{else if eq .Status "desactivee"}}désactivée le {{date .DeactivatedAt}}
+        {{else}}supprimée le {{date .DeletedAt}}{{end}}</td>
+      <td>{{or .Live "—"}}</td><td>{{if not .LastUsed.IsZero}}{{datetime .LastUsed}}{{else if .LastUsedErr}}<span class="muted" title="{{.LastUsedErr}}">inconnue (lecture impossible)</span>{{else if ne .Live "active"}}<span class="muted">inconnue</span>{{else}}<span class="muted" title="Wasabi n'indique pas de date (il la met à jour avec retard) : la clé a pu servir quand même.">inconnue</span>{{end}}</td><td>{{date .CreatedAt}}</td>
+      <td class="write-cell"><div class="actions">
+        {{if eq .Status "remise"}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/installee" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><label class="check"><input type="checkbox" name="verifie"> vérifié sur le poste</label><button class="small btn-write" title="Désactive les clés créées avant celle-ci, une fois que Wasabi l'a vue servir, ou qu'une sauvegarde réussie est vérifiée sur le poste (case à cocher)">Confirmer l'installation</button></form>{{end}}
+        {{if or (eq .Status "remise") (eq .Status "installee")}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/desactiver" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small danger">Désactiver</button></form>{{end}}
+        {{if eq .Status "desactivee"}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/reactiver" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small btn-write">Réactiver</button></form>
+          {{if .CanDelete}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/supprimer" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small danger">Supprimer</button></form>
+          {{else}}<span class="hint">supprimable le {{date .DeleteOn}}</span>{{end}}{{end}}
+      </div></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Aucune clé créée par la console pour ce poste.</p>{{end}}
+  {{if $d.Keys.Admin.OK}}
+  <section class="cols cols-top">
+  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off" class="write">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Keys.Once}}">
+    <input type="hidden" name="paquet" value="installation">
+    <h3>Installation complète du poste</h3>
+    {{if and $d.PosteCfg.Saved (not $d.PosteCfg.Err)}}
+    <p class="hint">Crée (si besoin) l'utilisateur <code>{{$d.Keys.UserName}}</code>, limité à ce bucket et sans droit de supprimer une version, puis une clé et un paquet avec la <a href="/buckets/{{$d.Name}}/poste">configuration du poste</a> et ses secrets, remis dans un kit zip pour {{$d.Platform.Label}} (kura-agent, CLI AWS) : sur le poste, {{if $d.Platform.Linux}}<code>sudo apt install ./kura-agent_*.deb</code> puis <code>sudo kura-agent install --package</code>{{else}}<code>kura-agent.exe install --package</code>{{end}}.</p>
+    <p class="hint">Clé du poste : <code>credential:{{$d.PosteCfg.Checked.KeyName}}</code>.</p>
+    {{range $d.PosteCfg.Checked.Secrets}}
+    <label>{{.Name}} <span class="hint">({{.Field}}, non conservé par la console)</span><input type="password" name="secret-{{.Name}}" required autocomplete="new-password" spellcheck="false"></label>
+    {{end}}
+    <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
+    <button class="btn-write">Créer une clé et le kit d'installation</button>
+    {{else if $d.PosteCfg.Saved}}
+    <p class="flash error">Configuration du poste à corriger avant de créer un paquet d'installation : <a href="/buckets/{{$d.Name}}/poste">l'ouvrir</a>.</p>
+    {{else}}
+    <p class="hint">Pour installer un poste en une fois (configuration, clé, secrets, CLI AWS), <a href="/buckets/{{$d.Name}}/poste">préparer d'abord la configuration du poste</a>.</p>
+    {{end}}
+  </form>
+  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off" class="write">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Keys.Once}}">
+    <input type="hidden" name="paquet" value="cle">
+    <h3>Clé seule (poste déjà installé, rotation)</h3>
+    <p class="hint">Crée une clé et son paquet « clé seule » à importer sur le poste avec <code>kura-agent import</code> ; la configuration du poste ne change pas.</p>
+    <label>Nom du secret sur le poste (<code>profile.aws_credentials: credential:…</code>)<input name="credential" value="{{or $d.PosteCfg.Checked.KeyName "wasabi"}}" required pattern="[a-z0-9\-]{1,40}"></label>
+    <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
+    <button class="btn-write">Créer une clé et un paquet « clé seule »</button>
+  </form>
+  </section>
+  {{end}}
+</section>
+
+</div>
+
+<div class="tabpanel" id="onglet-fiche" aria-label="Fiche">
+<section>
+<span id="fiche" class="anchor"></span>
+  <h2>Fiche de restauration</h2>
   {{if $d.Fiche.NoConfig}}{{with $d.Fiche.Sheet.Issued}}<p class="flash error">Fiche de restauration à réimprimer : celle remise le {{datetime .At}} ne décrit plus le poste.</p>{{end}}<p><a class="button ghost" href="/buckets/{{$d.Name}}/poste/importer">Importer d'abord la configuration du poste</a></p>
   <p class="hint">La fiche décrit la configuration du poste enregistrée dans la console : sans elle, pas de fiche.</p>
   {{else if $d.Fiche.Blocked}}<p class="flash error">{{$d.Fiche.Blocked}}</p>
@@ -141,59 +227,13 @@
     </form>
   </details>
 
-  <h2 id="cles">Clés du poste</h2>
-  {{with $d.Keys.Error}}<p class="flash error">{{.}}</p>{{end}}
-  {{if $d.Keys.Keys}}
-  <table>
-    <thead><tr><th>Clé</th><th>Secret sur le poste</th><th>Dans la console</th><th>Chez Wasabi</th><th>Dernière utilisation</th><th>Créée</th><th>Actions</th></tr></thead>
-    <tbody>{{range $d.Keys.Keys}}
-    <tr><td><code>{{.ID}}</code><br><span class="hint">{{.UserName}}</span></td><td>{{.CredentialName}}</td>
-      <td>{{if eq .Status "remise"}}remise{{if .DownloadedAt.IsZero}} <span class="sev-haute">(paquet non téléchargé)</span>{{end}}, installation à confirmer
-        {{else if eq .Status "installee"}}<span class="ok">installée</span> le {{date .InstalledAt}}
-        {{else if eq .Status "desactivee"}}désactivée le {{date .DeactivatedAt}}
-        {{else}}supprimée le {{date .DeletedAt}}{{end}}</td>
-      <td>{{or .Live "—"}}</td><td>{{if not .LastUsed.IsZero}}{{datetime .LastUsed}}{{else if .LastUsedErr}}<span class="muted" title="{{.LastUsedErr}}">inconnue (lecture impossible)</span>{{else if ne .Live "active"}}<span class="muted">inconnue</span>{{else}}<span class="muted" title="Wasabi n'indique pas de date (il la met à jour avec retard) : la clé a pu servir quand même.">inconnue</span>{{end}}</td><td>{{date .CreatedAt}}</td>
-      <td><div class="actions">
-        {{if eq .Status "remise"}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/installee" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><label class="check"><input type="checkbox" name="verifie"> vérifié sur le poste</label><button class="small" title="Désactive les clés créées avant celle-ci, une fois que Wasabi l'a vue servir, ou qu'une sauvegarde réussie est vérifiée sur le poste (case à cocher)">Confirmer l'installation</button></form>{{end}}
-        {{if or (eq .Status "remise") (eq .Status "installee")}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/desactiver" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small danger">Désactiver</button></form>{{end}}
-        {{if eq .Status "desactivee"}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/reactiver" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small ghost">Réactiver</button></form>
-          {{if .CanDelete}}<form method="post" action="/buckets/{{$d.Name}}/cles/{{.ID}}/supprimer" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small danger">Supprimer</button></form>
-          {{else}}<span class="hint">supprimable le {{date .DeleteOn}}</span>{{end}}{{end}}
-      </div></td></tr>
-    {{end}}</tbody>
-  </table>
-  {{else}}<p class="muted">Aucune clé créée par la console pour ce poste.</p>{{end}}
-  {{if $d.Keys.Admin.OK}}
-  <section class="cols">
-  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off">
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Keys.Once}}">
-    <input type="hidden" name="paquet" value="installation">
-    <h3>Installation complète du poste</h3>
-    {{if and $d.PosteCfg.Saved (not $d.PosteCfg.Err)}}
-    <p class="hint">Crée (si besoin) l'utilisateur <code>{{$d.Keys.UserName}}</code>, limité à ce bucket et sans droit de supprimer une version, puis une clé et un paquet avec la <a href="/buckets/{{$d.Name}}/poste">configuration du poste</a> et ses secrets, remis dans un kit zip pour {{$d.Platform.Label}} (kura-agent, CLI AWS) : sur le poste, {{if $d.Platform.Linux}}<code>sudo apt install ./kura-agent_*.deb</code> puis <code>sudo kura-agent install --package</code>{{else}}<code>kura-agent.exe install --package</code>{{end}}.</p>
-    <p class="hint">Clé du poste : <code>credential:{{$d.PosteCfg.Checked.KeyName}}</code>.</p>
-    {{range $d.PosteCfg.Checked.Secrets}}
-    <label>{{.Name}} <span class="hint">({{.Field}}, non conservé par la console)</span><input type="password" name="secret-{{.Name}}" required autocomplete="new-password" spellcheck="false"></label>
-    {{end}}
-    <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
-    <button>Créer une clé et le kit d'installation</button>
-    {{else if $d.PosteCfg.Saved}}
-    <p class="flash error">Configuration du poste à corriger avant de créer un paquet d'installation : <a href="/buckets/{{$d.Name}}/poste">l'ouvrir</a>.</p>
-    {{else}}
-    <p class="hint">Pour installer un poste en une fois (configuration, clé, secrets, CLI AWS), <a href="/buckets/{{$d.Name}}/poste">préparer d'abord la configuration du poste</a>.</p>
-    {{end}}
-  </form>
-  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off">
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Keys.Once}}">
-    <input type="hidden" name="paquet" value="cle">
-    <h3>Clé seule (poste déjà installé, rotation)</h3>
-    <p class="hint">Crée une clé et son paquet « clé seule » à importer sur le poste avec <code>kura-agent import</code> ; la configuration du poste ne change pas.</p>
-    <label>Nom du secret sur le poste (<code>profile.aws_credentials: credential:…</code>)<input name="credential" value="{{or $d.PosteCfg.Checked.KeyName "wasabi"}}" required pattern="[a-z0-9\-]{1,40}"></label>
-    <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
-    <button class="ghost">Créer une clé et un paquet « clé seule »</button>
-  </form>
-  </section>
-  {{end}}
+</section>
+</div>
+
+<div class="tabpanel" id="onglet-usage" aria-label="Usage">
+<section>
+  <h2>Usage sur 12 mois</h2>
+  <canvas class="chart" data-usage="/api/usage?days=365&amp;bucket={{$d.Name}}" height="90"></canvas>
 </section>
 
 <section>
@@ -208,9 +248,15 @@
   {{if and $d.Recent $d.CollectError}}<p class="flash error">Dernière collecte en échec : {{$d.CollectError}}</p>{{end}}
 </section>
 
+</div>
+
+<div class="tabpanel" id="onglet-historique" aria-label="Historique">
 <section>
-  <h2 id="retirer">Retirer du suivi</h2>
-  {{if $d.Missing}}<p class="flash error">Le dernier relevé n'a pas trouvé ce bucket chez Wasabi. S'il a été supprimé : <a href="/buckets/{{$d.Name}}/retirer">le retirer du suivi</a> (la console vérifie d'abord qu'il n'existe plus).</p>
-  {{else}}<p class="hint">Pour un bucket supprimé chez Wasabi : <a href="/buckets/{{$d.Name}}/retirer">retirer du suivi</a>. La console vérifie d'abord qu'il n'existe plus ; elle ne supprime jamais de bucket.</p>{{end}}
+  <h2>Changements d'état</h2>
+  {{if not $d.HC.Flips}}<p class="muted">Aucun changement d'état relevé.</p>{{end}}
+  {{with $d.HC.Flips}}
+  <table class="kv">{{range .}}<tr><th>{{datetime .At}}</th><td>{{if .Up}}<span class="badge ok">retour à OK</span>{{else}}<span class="badge sev-haute">échec ou absente</span>{{end}}{{with .Since}} <span class="muted">après {{.}}</span>{{end}}</td></tr>{{end}}</table>
+  <p class="hint">Gardés dans la console sans limite ; healthchecks n'en garde que trois mois.</p>{{end}}
 </section>
+</div>
 {{end}}

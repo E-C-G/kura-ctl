@@ -1,0 +1,8 @@
+{{define "content"}}{{$d := .Data}}
+<h1>Clients</h1>
+<p class="hint">Un client par carte : état de la dernière sauvegarde de ses postes, 30 derniers jours, volume, coût estimé et écarts au modèle. La page du client réunit ses postes, son prix de vente et ses rapports.</p>
+{{if $d.Cards}}<div class="cards">{{range $d.Cards}}{{template "clientcard" (cardArgs . $d.Cur)}}{{end}}</div>
+{{else}}<p class="muted">Aucun client suivi : <a href="/buckets">importer ou créer un bucket</a>.</p>{{end}}
+{{with $d.Others}}<h2>Sans bucket suivi</h2>
+<ul class="plain">{{range .}}<li><a href="/clients/{{.Code}}">{{.Code}}</a>{{if and .Name (ne .Name .Code)}} <span class="muted">· {{.Name}}</span>{{end}}</li>{{end}}</ul>{{end}}
+{{end}}
