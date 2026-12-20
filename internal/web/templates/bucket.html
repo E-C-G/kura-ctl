@@ -179,11 +179,40 @@
     <h3>Clé seule (poste déjà installé, rotation)</h3>
     <p class="hint">Crée une clé et son paquet « clé seule » à importer sur le poste avec <code>kura-agent import</code> ; la configuration du poste ne change pas.</p>
     <label>Nom du secret sur le poste (<code>profile.aws_credentials: credential:…</code>)<input name="credential" value="{{or $d.PosteCfg.Checked.KeyName "wasabi"}}" required pattern="[a-z0-9\-]{1,40}"></label>
+    <label class="check"><input type="checkbox" name="signature" value="1" checked> ajouter une nouvelle clé de signature des certificats de PRA (poste en kura-agent 0.27 ou plus : un agent plus ancien refuse le paquet)</label>
     <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
     <button class="btn-write">Créer une clé et un paquet « clé seule »</button>
   </form>
   </section>
   {{end}}
+
+<span id="signature" class="anchor"></span>
+  <h2>Clés de signature des certificats de PRA</h2>
+  <p class="hint">Le poste signe ses certificats de PRA (<code>kura-agent verify --certificate</code>) avec sa clé privée, remise dans un paquet et jamais gardée par la console ; la console garde la clé publique pour vérifier les certificats importés. La clé d'un paquet entre en service au téléchargement du paquet : la précédente devient « remplacée » et reste valable pour les certificats signés avant.</p>
+  {{with $d.Signing.Error}}<p class="flash error">{{.}}</p>{{end}}
+  {{if $d.Signing.Keys}}
+  <table>
+    <thead><tr><th>Empreinte</th><th>Paquet</th><th>Créée</th><th>État</th><th>Actions</th></tr></thead>
+    <tbody>{{range $d.Signing.Keys}}
+    <tr><td><code>{{.Fingerprint}}</code></td>
+      <td>{{if eq .Origin "installation"}}installation complète{{else if eq .Origin "cle"}}clé seule{{else}}clé de signature seule{{end}}{{with .AccessKeyID}}<br><span class="hint">avec la clé <code>{{.}}</code></span>{{end}}</td>
+      <td>{{datetime .CreatedAt}}</td>
+      <td>{{if eq .Status "active"}}<span class="badge ok">en service</span> depuis le {{datetime .ActivatedAt}}
+        {{else if eq .Status "remplacee"}}remplacée le {{datetime .ReplacedAt}}<br><span class="hint">en service du {{date .ActivatedAt}}</span>
+        {{else if eq .Status "revoquee"}}<span class="badge sev-haute">révoquée</span> le {{datetime .RevokedAt}}
+        {{else if .Abandoned}}<span class="muted">paquet non téléchargé : jamais en service</span>
+        {{else}}en attente du téléchargement du paquet{{end}}</td>
+      <td>{{if ne .Status "revoquee"}}<form method="post" action="/buckets/{{$d.Name}}/signature/revoquer" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="fp" value="{{.Fingerprint}}"><input name="confirm" required placeholder="nom du bucket" aria-label="Nom du bucket pour confirmer"><button class="small danger" title="Plus aucun certificat signé par cette clé ne sera accepté, même antérieur (clé perdue, poste compromis)">Révoquer</button></form>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Aucune clé de signature : le poste ne peut pas encore produire de certificat vérifiable par la console.</p>{{end}}
+  <form method="post" action="/buckets/{{$d.Name}}/signature" autocomplete="off" class="notice">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Signing.Once}}">
+    <h3>Clé de signature seule (poste déjà installé)</h3>
+    <p class="hint">Tire une nouvelle clé de signature et son paquet, à importer sur le poste avec <code>kura-agent import</code> (kura-agent 0.27 ou plus) ; ni la clé Wasabi ni la configuration du poste ne changent. Aucune écriture chez Wasabi.</p>
+    <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
+    <button>Créer un paquet « clé de signature seule »</button>
+  </form>
 </section>
 
 </div>

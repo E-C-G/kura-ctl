@@ -451,6 +451,10 @@ type packView struct {
 	Others   []string // autres secrets du paquet
 	Platform store.Platform
 	Linux    bool
+	// SigningFP : empreinte de la clé de signature des certificats de PRA du paquet
+	// ("" : aucune) ; SigningOnly : paquet « clé de signature seule ».
+	SigningFP   string
+	SigningOnly bool
 }
 
 func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
@@ -510,6 +514,23 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		fail("Nom du secret sur le poste invalide (minuscules, chiffres et tirets, 40 caractères au plus).")
 		return
 	}
+	// Clé de signature des certificats de PRA (EVO-22) : toujours dans un paquet
+	// d'installation (kit de la série 0.27 ou plus), au choix dans un paquet « clé
+	// seule » (un kura-agent antérieur à 0.27 refuserait le paquet). Tirée avant la clé
+	// Wasabi : un échec ne laisse pas de clé orpheline.
+	var signing *signingCred
+	if install || r.PostFormValue("signature") == "1" {
+		sc, err := newSigningCred()
+		if err != nil {
+			fail("Clé non créée : clé de signature impossible à tirer. " + err.Error())
+			return
+		}
+		signing = &sc
+		if credName == pack.SigningCredential {
+			fail("Nom du secret sur le poste réservé à la clé de signature : en choisir un autre.")
+			return
+		}
+	}
 	// Une seule création à la fois par bucket, et un formulaire ne sert qu'une fois :
 	// un double clic ne crée pas deux clés.
 	lock := s.bucketLock(b.Name)
@@ -562,10 +583,20 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	pw, err := pack.NewPassword()
 	var data []byte
 	now := s.now()
+	if err == nil && signing != nil {
+		origin := store.SigningFromKey
+		if install {
+			origin = store.SigningFromInstall
+		}
+		err = s.Store.AddSigningKey(ctx, signing.record(b.Name, origin, k.ID))
+	}
 	if err == nil {
 		c := pack.Contents{Kind: pack.KindCredentials, CreatedAt: now, ExpiresAt: now.Add(packValidFor),
 			Client: b.ClientCode, Host: b.Poste, Bucket: b.Name, Endpoint: wasabi.S3Endpoint(b.Region), Region: b.Region,
 			Credentials: append([]pack.Credential{{Name: credName, Kind: "aws", AccessKeyID: k.ID, SecretAccessKey: k.Secret}}, others...)}
+		if signing != nil {
+			c.Credentials = append(c.Credentials, signing.cred)
+		}
 		if install {
 			c.Kind, c.Config = pack.KindInstall, cfgYAML
 		}
@@ -587,6 +618,9 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	if created {
 		detail = "utilisateur " + user + " créé ; " + detail
 	}
+	if signing != nil {
+		detail += ", clé de signature des certificats de PRA " + signing.fingerprint + " (en service au téléchargement)"
+	}
 	audit(store.ResultOK, detail)
 	if install {
 		// Le paquet installe cette configuration : c'est désormais celle du poste.
@@ -595,12 +629,16 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	token := randomToken()
 	file := fmt.Sprintf("%s-%s.kura", b.Name, now.Format("20060102"))
 	o.mu.Lock()
-	o.packs[token] = &pendingPack{bucket: b.Name, keyID: k.ID, file: file, data: data, expires: now.Add(packDownloadFor),
+	pp := &pendingPack{bucket: b.Name, keyID: k.ID, file: file, data: data, expires: now.Add(packDownloadFor),
 		validUntil: now.Add(packValidFor), install: install, platform: b.Platform}
+	if signing != nil {
+		pp.signingFP = signing.fingerprint
+	}
+	o.packs[token] = pp
 	o.mu.Unlock()
 	pv := packView{Bucket: b, KeyID: k.ID, UserName: user, CredName: credName, Password: pw,
 		URL: "/buckets/" + b.Name + "/paquet/" + token, File: file, Expires: now.Add(packValidFor), Install: install,
-		Platform: platformOr(b), Linux: platformOr(b).Linux()}
+		Platform: platformOr(b), Linux: platformOr(b).Linux(), SigningFP: pp.signingFP}
 	if install {
 		pv.KitURL = "/buckets/" + b.Name + "/kit/" + token
 		for _, c := range others {
@@ -630,11 +668,14 @@ func (s *Server) downloadPack(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "paquet déjà téléchargé ou expiré : en générer un nouveau (et désactiver la clé de celui-ci)", http.StatusGone)
 		return
 	}
-	if err := s.Store.MarkKeyDownloaded(r.Context(), p.keyID); err != nil {
+	if p.keyID == "" {
+		_ = s.Store.Audit(r.Context(), "paquet téléchargé", p.bucket, store.ResultOK, "clé de signature seule "+p.signingFP)
+	} else if err := s.Store.MarkKeyDownloaded(r.Context(), p.keyID); err != nil {
 		_ = s.Store.Audit(r.Context(), "paquet téléchargé", p.bucket, store.ResultError, "clé "+maskKey(p.keyID)+", état non enregistré : "+err.Error())
 	} else {
 		_ = s.Store.Audit(r.Context(), "paquet téléchargé", p.bucket, store.ResultOK, "clé "+maskKey(p.keyID))
 	}
+	s.activateSigning(r.Context(), p)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+p.file+`"`)
 	_, _ = w.Write(p.data)

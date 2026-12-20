@@ -61,6 +61,7 @@ docker compose start</pre>{{end}}
 <h2>Test de restauration</h2>
 {{if .Scheduled}}<p class="hint"><span class="badge ok">{{.EveryLabel}}</span> Après une sauvegarde planifiée réussie, le poste relit un échantillon depuis le bucket et le contrôle (tailles, sommes, source, résultats des préparations) : {{.Summary}}. Rien n'est écrit dans le bucket.</p>
 <p class="hint">Bilan : {{if .Dedicated}}check ou webhook propre au test (<code>verify.report</code>){{else}}par <code>notify.report</code> : simple signal sur le check de la sauvegarde, qui n'alerte pas si le test cesse ; un check dédié (<code>verify.report</code>, période réglée sur <code>every</code>) est recommandé{{end}}.</p>
+<p class="hint">Certificat de PRA : {{if .Certificate}}<span class="badge ok">signé à chaque test</span> (<code>verify.certificate</code>, clé de signature du poste remise par le paquet, kura-agent 0.27){{else}}<span class="badge muted">non demandé</span> ; <code>verify.certificate: true</code> fait signer un certificat à chaque test planifié{{end}}.</p>
 {{else}}<p class="hint"><span class="badge sev-moyenne">non planifié</span> {{if .Configured}}<code>every: off</code>{{else}}Pas de section <code>verify</code>{{end}} : aucun test automatique ; <code>kura-agent verify</code> reste possible à la main sur le poste.</p>{{end}}
 {{end}}{{end}}
 <h2>Règles de la console</h2>

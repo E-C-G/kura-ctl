@@ -201,6 +201,11 @@ func kitReadme(b store.Bucket, p *pendingPack, c kit.Components, now time.Time) 
 		sb.WriteString("     schtasks /Run /TN \\Kura\\Sync), vérifier qu'elle réussit, puis confirmer\n")
 		sb.WriteString("     l'installation de la clé sur la page du bucket dans la console.\n\n")
 	}
+	if p.signingFP != "" {
+		sb.WriteString("Certificats de PRA\n")
+		sb.WriteString("  Le paquet contient la clé de signature des certificats de PRA du poste, empreinte\n")
+		fmt.Fprintf(&sb, "  %s ; kura-agent certificate --public-key affiche la même.\n\n", p.signingFP)
+	}
 	if c.NewerAgent != "" {
 		fmt.Fprintf(&sb, "kura-agent %s est publié ; ce kit livre %s, dernière version de la série dont\nla console vérifie les configurations. Mettre à jour kura-ctl pour livrer la suivante.\n\n", c.NewerAgent, c.AgentVersion)
 	}
@@ -291,6 +296,7 @@ func (s *Server) downloadKit(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, "kit d'installation téléchargé", p.bucket, store.ResultOK,
 		fmt.Sprintf("clé %s, %s, kura-agent %s, CLI AWS %s", maskKey(p.keyID), c.Target, c.AgentVersion, short(c.AWSSHA256)))
+	s.activateSigning(ctx, p)
 }
 
 func short(h string) string {

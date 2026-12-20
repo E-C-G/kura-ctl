@@ -37,7 +37,7 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 |---|---|
 | `cmd/kura-ctl` | point d'entrée, options (`--data`, `--port`, `--plain-host`, `--reset`…), sous-commande `report` (rapport mensuel sans ouvrir la console), version injectée par `-ldflags -X main.version` |
 | `internal/secrets` | mot de passe maître ; clé d'administration Wasabi chiffrée (AES-256-GCM, PBKDF2) dans le trousseau du système |
-| `internal/store` | base SQLite : clients, buckets, usage quotidien, clés des postes, configurations des postes, journal d'audit ; migrations |
+| `internal/store` | base SQLite : clients, buckets, usage quotidien, clés des postes, clés publiques de signature des certificats de PRA (`poste_signing_keys`), configurations des postes, journal d'audit ; migrations |
 | `internal/wasabi` | client S3, IAM et API Stats ; modèle de réglages, audit des écarts, écritures, création de bucket |
 | `internal/jobs` | relevés des réglages et de l'usage, actualisation quotidienne, synthèse et alertes |
 | `internal/poste` | `config.yaml` du poste : modèles par système, vérification par le code de kura-agent puis par les règles de la console |
@@ -56,7 +56,7 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 
 **healthchecks.** La console ne fait que lire (clé API en lecture seule, chiffrée dans le coffre avec la clé d'administration, `secrets.Keys.Healthchecks`) : jamais de ping, ni d'URL de ping ou d'UUID de check stockés, seulement le `unique_key`. Une réponse qui contient `ping_url` ou `uuid` est refusée à l'enregistrement et arrête les relevés. Un poste sans check lié ou en webhook est « non suivi », jamais « OK ». Le faux serveur des tests est `fakeHC` (`internal/web/healthchecks_test.go`).
 
-**Secrets.** La base ne contient aucun secret : la configuration d'un poste ne référence ses secrets que par `credential:<nom>`, et tout secret en clair y est refusé. Les secrets (clé du poste, mots de passe des bases, URL de ping) ne vivent que dans le paquet `.kura` chiffré : mot de passe affiché une fois, téléchargement unique dans les 30 minutes, ouverture sur le poste pendant 72 heures ; la console ne les garde pas. Seules des clés publiques de chiffrement sont acceptées (clé privée gpg ou identité age refusées). Aucun secret dans un journal, un message d'erreur ou le journal d'audit.
+**Secrets.** La base ne contient aucun secret : la configuration d'un poste ne référence ses secrets que par `credential:<nom>`, et tout secret en clair y est refusé. Les secrets (clé du poste, mots de passe des bases, URL de ping) ne vivent que dans le paquet `.kura` chiffré : mot de passe affiché une fois, téléchargement unique dans les 30 minutes, ouverture sur le poste pendant 72 heures ; la console ne les garde pas. Seules des clés publiques de chiffrement sont acceptées (clé privée gpg ou identité age refusées). Aucun secret dans un journal, un message d'erreur ou le journal d'audit. La clé de signature des certificats de PRA (EVO-22) est tirée par la console et ne part que dans le paquet ; la base n'en garde que la clé publique et l'empreinte (`internal/web/signing.go`).
 
 **Clés des postes.** Un utilisateur `kura-<bucket>` par bucket. La confirmation d'installation ne désactive que les clés créées par la console **avant** celle confirmée, jamais une plus récente, et seulement avec une preuve (date de dernière utilisation chez Wasabi, ou case « vérifié sur le poste ») ; le journal note la preuve retenue.
 

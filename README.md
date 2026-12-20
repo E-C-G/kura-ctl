@@ -9,7 +9,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | --- | --- | --- |
 | 1 « Observer » | usage, coûts, audit des réglages, journal ; aucune écriture chez Wasabi | **fait** |
 | 2 « Sécuriser l'existant » | clé `kura-ctl-admin`, stratégie de bucket, cycle de vie, rétention, clé de poste et paquet `.kura` | **fait** |
-| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.26), rotation guidée | **fait** |
+| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.27), rotation guidée | **fait** |
 | 4 « Créer proprement » | bucket neuf depuis le modèle, avec Object Lock | **fait** |
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
@@ -19,6 +19,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
+| EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ | **lot 2** (import et vérification des certificats : lot 3 ; PDF : lot 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -352,6 +353,9 @@ d'accès, remise dans un paquet `.kura` chiffré (AES-256-GCM, PBKDF2-SHA256) :
   pendant 72 heures ; la console ne garde pas le secret ;
 - sur le poste, `kura-agent import fichier.kura` (kura-agent 0.5 ou plus récent, console
   d'administration) essaie la clé auprès de Wasabi avant de remplacer l'ancienne ;
+- la case « ajouter une nouvelle clé de signature des certificats de PRA », cochée par défaut,
+  ajoute au paquet « clé seule » une clé de signature (voir [Certificats de PRA](#certificats-de-pra-evo-22)) ;
+  un kura-agent antérieur à 0.27 refuse alors le paquet : décocher pour un tel poste ;
 - une fois la sauvegarde suivante réussie, *Confirmer l'installation* (nom du bucket à
   retaper) : la console vérifie auprès de Wasabi que la nouvelle clé a déjà servi ; Wasabi
   mettant cette date à jour avec retard, la case « vérifié sur le poste » (une sauvegarde
@@ -437,6 +441,8 @@ l'agent (`pkg/config`), plus les règles de la console :
   s'ils n'ont aucune copie ou après `remind_after` ; `tolerate: ["*"]` refusé (exemple commenté
   dans le modèle Windows). Avertissement à l'enregistrement : la tolérance ne sauvegarde pas un
   fichier resté ouvert, prévoir la fermeture du logiciel et vérifier une restauration ;
+- fréquence et filtre propres à un job (`every`, `days`, `include`, kura-agent 0.27) : vérifiés
+  par le code de l'agent, en exemple commenté dans le modèle ;
 - l'existence des sources, des comptes et des outils, leurs droits et les clés gpg ne sont
   vérifiés que sur le poste (`kura-agent install`, `validate`).
 
@@ -478,7 +484,9 @@ création du paquet ; sans lui, le test ne fait qu'un signal sur le check de la 
 n'alerte pas s'il cesse. Un job chiffré n'est contrôlé qu'en structure (avertissement à
 l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. La console lit la
 fréquence de chaque poste (`poste.VerifyOf`) mais ne lit pas encore le résultat des tests
-(certificat de PRA, EVO-22, et rapport mensuel, EVO-13 lot 3).
+(import des certificats de PRA, EVO-22 lot 3, et rapport mensuel, EVO-13 lot 3). Avec
+`verify.certificate: true` (kura-agent 0.27, actif dans le modèle de départ), chaque test
+planifié réussi ou partiel produit un certificat de PRA signé par la clé du poste.
 
 **Clés du chiffrement.** Le client fournit ses clés publiques et garde seul les clés privées :
 ni le poste, ni la console, ni l'éditeur n'en détiennent, et l'éditeur ne peut pas déchiffrer
@@ -509,7 +517,7 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.26, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.27, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
 kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
@@ -580,7 +588,7 @@ poste la signale « à appliquer » (et la page du bucket « à appliquer sur le
   Linux) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
   configuration a encore changé sur le poste depuis, `config apply` refuse et n'écrase rien :
   l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 ou plus
-  récent (le kit livre la série 0.26) ; une 0.20
+  récent (le kit livre la série 0.27) ; une 0.20
   refuse (« configuration modifiée ») : appliquer sans `--expect-sha256` après avoir comparé, ou
   par l'éditeur de l'icône ;
 - *Appliquée sur le poste* (nom du bucket à retaper) pour le noter ; ou réimporter la
@@ -883,6 +891,34 @@ client, même sur un poste de même nom, est exclu). La version client ne contie
 Wasabi, ni marge, ni note de poste, ni identifiant de clé : un test le vérifie sur le texte du
 PDF, en français et en anglais.
 
+## Certificats de PRA (EVO-22)
+
+Après un test de restauration (`kura-agent verify --certificate`, ou chaque test planifié avec
+`verify.certificate: true`), le poste écrit un **certificat de PRA** signé : date du test,
+résultat, RPO tiré de l'historique des sauvegardes, RTO mesuré, périmètre, contrôles des jobs et
+des préparations (format `kura-pra` v1, voir le README de kura-agent). La signature Ed25519 se
+fait avec la clé privée du poste, rangée dans son coffre sous le nom `pra-signing`.
+
+**Clé de signature d'un poste** (lot 2). La console tire la clé (`crypto/ed25519`) et la remet
+dans le paquet `.kura` chiffré ; elle ne garde que la **clé publique** et son empreinte
+(`SHA256:…`, la même que celle qu'affiche `kura-agent certificate --public-key` sur le poste),
+pour vérifier plus tard les certificats importés. La clé vient :
+
+- de chaque paquet d'**installation complète** (le kit livre kura-agent 0.27 ou plus) ;
+- d'un paquet « **clé seule** », si la case est cochée (par défaut) ;
+- d'un paquet « **clé de signature seule** » (page du bucket, onglet Poste et clés), pour un
+  poste déjà installé en 0.27 ou plus : nom du bucket à retaper, mot de passe affiché une fois,
+  téléchargement unique dans les 30 minutes, `kura-agent import` sur le poste ; ni la clé
+  Wasabi ni la configuration du poste ne changent, aucune écriture chez Wasabi.
+
+La clé d'un paquet **entre en service au téléchargement** du paquet (ou du kit) : la précédente
+devient « remplacée », reste en base et vaudra pour les certificats signés pendant sa période
+de service. Un paquet jamais téléchargé laisse sa clé « jamais en service ». *Révoquer* (nom
+du bucket à retaper) retire toute valeur à une clé, certificats antérieurs compris : clé
+perdue, poste compromis ; remettre ensuite un paquet « clé de signature seule » pour que le
+poste signe de nouveau. Chaque génération, mise en service et révocation laisse une ligne
+d'audit avec l'empreinte, jamais la clé privée.
+
 ## Sécurité
 
 - **Écoute locale uniquement** (`127.0.0.1`) et contrôle de l'en-tête `Host` : une page
@@ -922,7 +958,8 @@ configuration.
 La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients et prix de vente,
 réglages relevés, historique d'usage, adresse de l'API healthchecks, `unique_key` et dernier
 état du check de chaque poste, en-tête et logo des rapports, empreintes des rapports
-produits, journal d'audit.
+produits, clés publiques de signature des certificats de PRA (jamais leur clé privée), journal
+d'audit.
 
 ## Interface
 

@@ -70,6 +70,10 @@ jobs:
     # sans mettre le job en échec, suivis jusqu'à leur envoi (rappel après 7 jours).
     # locked_files:
     #   tolerate: ["GESTION/*", "*.xlsx"]   # motifs relatifs à la source, comme exclude
+    # Fréquence et filtre propres au job (facultatif, kura-agent 0.27) :
+    # every: 14d                 # au plus une fois tous les 14 jours…
+    # days: [fri]                # …et seulement ces jours (compris dans schedule.days)
+    # include: ["*.pst"]         # seuls ces fichiers ; exclude s'applique ensuite
 
 # Préparations avant les jobs (facultatif) : archive zip, export de base, chiffrement
 # gpg ou age. Outils installés sur le poste, déclarés par chemin complet ; le résultat
@@ -121,6 +125,7 @@ verify:
   every: 7d                      # de 1d à 90d ; off : commande manuelle seule
   sample_files: 20               # fichiers tirés au hasard par job (plus le plus récent)
   max_bytes: 5GB                 # plafond téléchargé par test
+  certificate: true              # certificat de PRA signé après chaque test réussi ou partiel (kura-agent 0.27)
   # jobs: [data]                 # absent : tous les jobs
   # report:
   #   type: healthchecks
@@ -161,6 +166,10 @@ jobs:
     exclude:
       - "*/.cache/*"
       - "*/node_modules/*"
+    # Fréquence et filtre propres au job (facultatif, kura-agent 0.27) :
+    # every: 14d                 # au plus une fois tous les 14 jours…
+    # days: [fri]                # …et seulement ces jours (compris dans schedule.days)
+    # include: ["*.ods"]         # seuls ces fichiers ; exclude s'applique ensuite
 
 # Préparations avant les jobs (facultatif) : archive zip, export de base, chiffrement
 # gpg ou age. Outils installés sur le poste, déclarés par chemin complet ; le résultat
@@ -219,6 +228,7 @@ verify:
   every: 7d                      # de 1d à 90d ; off : commande manuelle seule
   sample_files: 20               # fichiers tirés au hasard par job (plus le plus récent)
   max_bytes: 5GB                 # plafond téléchargé par test
+  certificate: true              # certificat de PRA signé après chaque test réussi ou partiel (kura-agent 0.27)
   # jobs: [documents]            # absent : tous les jobs
   # report:
   #   type: healthchecks
