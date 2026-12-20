@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,9 @@ func TestDoc(t *testing.T) {
 	if !bytes.Contains(pdf, data) || !bytes.Contains(pdf, []byte("/EmbeddedFiles")) || !bytes.Contains(pdf, []byte("diteur SARL")) {
 		t.Fatal("certificat signé non joint, ou en-tête absent")
 	}
-	if path, err := exec.LookPath("pdftotext"); err == nil {
+	// pdftotext (poppler) relit le texte quand il est installé ; celui de Git pour
+	// Windows n'écrit rien sur la sortie standard : sauté là.
+	if path, err := exec.LookPath("pdftotext"); err == nil && runtime.GOOS != "windows" {
 		f := filepath.Join(t.TempDir(), "c.pdf")
 		_ = os.WriteFile(f, pdf, 0o600)
 		out, err := exec.Command(path, f, "-").Output()
