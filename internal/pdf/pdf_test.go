@@ -3,11 +3,15 @@ package pdf
 import (
 	"bytes"
 	"compress/zlib"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -183,6 +187,57 @@ func TestColors(t *testing.T) {
 	for _, want := range []string{"0.184 0.435 0.451 rg", "0.184 0.435 0.451 RG", "1.000 1.000 1.000 rg /F2", " h f 0 g", "re f 0 g"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%q absent :\n%s", want, page)
+		}
+	}
+}
+
+func TestAttach(t *testing.T) {
+	w := &Writer{Title: "Certificat", Created: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)}
+	w.Text(Regular, 10, 50, 50, "texte")
+	data := []byte("{\"format\": \"kura-pra\", \"v\": 1}\n")
+	w.Attach("srv01-20261220-1000.kura-pra.json", "Certificat signé (é)", "application/json", data, time.Time{})
+	w.Attach("a.txt", "autre", "text/plain", []byte("a"), time.Time{})
+	b := w.Bytes()
+	for _, want := range []string{"/EmbeddedFiles << /Names [(a.txt) ", "/Subtype /application#2Fjson", "/PageMode /UseAttachments", fmt.Sprintf("/Size %d ", len(data))} {
+		if !bytes.Contains(b, []byte(want)) {
+			t.Fatalf("%q absent :\n%s", want, b)
+		}
+	}
+	if !bytes.Contains(b, data) {
+		t.Fatal("contenu du fichier joint absent")
+	}
+	// Table des renvois et références de l'arbre des noms cohérentes.
+	i := bytes.Index(b, []byte("xref\n"))
+	lines := strings.Split(string(b[i:]), "\n")
+	objs := map[int]int{}
+	for n, l := range lines[3:] {
+		if !strings.HasSuffix(l, " n ") {
+			break
+		}
+		off, _ := strconv.Atoi(l[:10])
+		if want := []byte(strconv.Itoa(n+1) + " 0 obj"); !bytes.HasPrefix(b[off:], want) {
+			t.Fatalf("objet %d mal placé", n+1)
+		}
+		objs[n+1] = off
+	}
+	for _, name := range []string{"(a.txt) ", "(srv01-20261220-1000.kura-pra.json) "} {
+		j := bytes.Index(b, []byte(name))
+		var ref int
+		if _, err := fmt.Sscanf(string(b[j+len(name):]), "%d 0 R", &ref); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(b[objs[ref]+len(strconv.Itoa(ref))+7:], []byte("<< /Type /Filespec")) {
+			t.Fatalf("%s : objet %d n'est pas sa description", name, ref)
+		}
+	}
+	// Relu par un vrai lecteur quand il est là (poppler).
+	if path, err := exec.LookPath("pdfdetach"); err == nil {
+		dir := t.TempDir()
+		f := filepath.Join(dir, "c.pdf")
+		_ = os.WriteFile(f, b, 0o600)
+		out, err := exec.Command(path, "-list", f).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "2 embedded files") || !strings.Contains(string(out), "srv01-20261220-1000.kura-pra.json") {
+			t.Fatalf("pdfdetach : %v\n%s", err, out)
 		}
 	}
 }

@@ -11,6 +11,7 @@ package pdf
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -35,8 +36,23 @@ type Writer struct {
 	pages   []*bytes.Buffer
 	page    int
 	images  []*Image
+	files   []attachment
 	Title   string
 	Created time.Time
+}
+
+// attachment : fichier joint au document (EmbeddedFiles).
+type attachment struct {
+	name, desc, mime string
+	data             []byte
+	mod              time.Time
+}
+
+// Attach joint un fichier au document : les lecteurs PDF le montrent dans leur
+// panneau des pièces jointes, d'où il s'enregistre tel quel (certificat signé…). name
+// est en ASCII ; mime, par exemple application/json.
+func (w *Writer) Attach(name, desc, mime string, data []byte, mod time.Time) {
+	w.files = append(w.files, attachment{name: name, desc: desc, mime: mime, data: data, mod: mod})
 }
 
 // AddPage ajoute une page vierge, qui devient la page courante.
@@ -291,7 +307,19 @@ func (w *Writer) Bytes() []byte {
 	for i := range w.pages {
 		kids[i] = fmt.Sprintf("%d 0 R", 7+2*i)
 	}
-	obj("<< /Type /Catalog /Pages 2 0 R >>")
+	// Pièces jointes après les images : fichier 7+2n+len(images)+2j, sa description +1.
+	// L'arbre des noms est trié par nom, comme l'exige la norme.
+	files := append([]attachment(nil), w.files...)
+	sort.SliceStable(files, func(i, j int) bool { return files[i].name < files[j].name })
+	catalog := "<< /Type /Catalog /Pages 2 0 R >>"
+	if len(files) > 0 {
+		var names []string
+		for j, f := range files {
+			names = append(names, fmt.Sprintf("(%s) %d 0 R", escape(encode(f.name)), 7+2*n+len(w.images)+2*j+1))
+		}
+		catalog = "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [" + strings.Join(names, " ") + "] >> >> /PageMode /UseAttachments >>"
+	}
+	obj(catalog)
 	obj(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n))
 	for _, name := range []string{"Helvetica", "Helvetica-Bold", "Courier"} {
 		obj("<< /Type /Font /Subtype /Type1 /BaseFont /" + name + " /Encoding /WinAnsiEncoding >>")
@@ -319,6 +347,16 @@ func (w *Writer) Bytes() []byte {
 		obj(fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /%s /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream",
 			im.Width, im.Height, im.colorSpace, len(im.data), im.data))
 	}
+	for _, f := range files {
+		mod := f.mod
+		if mod.IsZero() {
+			mod = created
+		}
+		obj(fmt.Sprintf("<< /Type /EmbeddedFile /Subtype /%s /Params << /Size %d /ModDate (D:%s) >> /Length %d >>\nstream\n%s\nendstream",
+			nameEscape(f.mime), len(f.data), mod.UTC().Format("20060102150405Z"), len(f.data), f.data))
+		name := escape(encode(f.name))
+		obj(fmt.Sprintf("<< /Type /Filespec /F (%s) /UF (%s) /Desc (%s) /EF << /F %d 0 R >> >>", name, name, escape(encode(f.desc)), len(offsets)))
+	}
 	xref := b.Len()
 	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
 	for _, o := range offsets {
@@ -326,6 +364,19 @@ func (w *Writer) Bytes() []byte {
 	}
 	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R /Info 6 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xref)
 	return b.Bytes()
+}
+
+// nameEscape : nom PDF (application/json devient application#2Fjson).
+func nameEscape(s string) string {
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("#()<>[]{}/%", c) >= 0 {
+			fmt.Fprintf(&b, "#%02X", c)
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }
 
 // escape : chaîne littérale PDF.

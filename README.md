@@ -19,7 +19,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
-| EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » | **lots 2 et 3** (PDF : lot 4) |
+| EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » ; PDF de chaque certificat (en-tête de l'entreprise, réglages du bucket, encadré « Vérification ») avec le certificat signé en pièce jointe | **fait** (lots 2 à 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -949,6 +949,27 @@ dernier test certifié. La vue d'ensemble signale :
 - **aucun certificat** : un poste qui a une clé de signature en service depuis plus que ce
   seuil, sans certificat importé. Un poste sans clé de signature n'est pas signalé : il ne peut
   pas en produire.
+
+**PDF du certificat** (lot 4). Lien *PDF* de chaque certificat dans l'onglet Historique. Le PDF
+est produit à la demande (jamais gardé) et porte :
+
+- l'en-tête de l'entreprise (logo et coordonnées, Réglages › En-tête des rapports, comme le
+  rapport mensuel ; marque « Sauvegarde Kura » selon le même réglage) ;
+- la mention « Ce certificat atteste qu'un test de restauration a été exécuté par l'agent Kura
+  sur le poste X, avec la clé de ce poste. Il ne remplace pas un audit sur place. » ;
+- le résultat du test, le RPO, le RTO, le périmètre (jobs, exclusions), les contrôles des jobs
+  et des préparations, les versions des logiciels du poste ;
+- les réglages du bucket au **dernier relevé** de la console, avec sa date (pas forcément celle
+  du test) : versionnement, Object Lock, durée des anciennes versions, refus de suppression des
+  versions, écarts au modèle ;
+- un encadré **Vérification** : empreinte de la clé du poste, empreinte du certificat, date de
+  la vérification. La signature est revérifiée à chaque production avec la clé publique de la
+  base : un échec, ou une clé révoquée depuis, s'affiche en tête du PDF.
+
+Le certificat signé (`<numéro>.kura-pra.json`) est **joint au PDF** (panneau des pièces jointes
+du lecteur) : `kura-agent certificate --verify <fichier> --key <clé publique>` le revérifie hors
+de la console. `internal/pdf` écrit la pièce jointe (`EmbeddedFiles`) sans dépendance. Chaque
+production laisse une ligne d'audit.
 
 ## Sécurité
 
