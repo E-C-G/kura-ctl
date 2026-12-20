@@ -364,7 +364,7 @@ func TestNoSecretInDocuments(t *testing.T) {
 func TestCheckNote(t *testing.T) {
 	ok := []string{"", "Alice Martin, 06 12 34 56 78", "coffre du bureau et coffre bancaire (agence Lyon Part-Dieu)",
 		"/home/utilisateur/Documents/Comptabilite/Archives/2026", "Réinstaller Sage avant de remonter la base ; mot de passe chez le dirigeant",
-		"https://wiki.example.com/acme/restauration"}
+		"https://wiki.example.com/acme/restauration", "/srv/Partage/Comptabilite/Exercice2024/Clients/Factures2025"}
 	for _, s := range ok {
 		if err := CheckNote("champ", s); err != nil {
 			t.Errorf("%q refusé : %v", s, err)
@@ -379,6 +379,8 @@ func TestCheckNote(t *testing.T) {
 		"password=hunter2":                                                     "mot de passe",
 		"paquet K7QM-2XRT-9HWB-P4NC-VJ3F":                                      "paquet",
 		"https://hc-ping.com/0f2a":                                             "ping",
+		"clewasabiwJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY":                    "clé secrète collée à un mot",
+		"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEYx":                            "clé secrète suivie d'une lettre",
 	}
 	for s, why := range bad {
 		if err := CheckNote("champ", s); err == nil {

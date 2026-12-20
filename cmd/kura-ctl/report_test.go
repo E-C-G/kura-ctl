@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +73,28 @@ func TestReportCommand(t *testing.T) {
 			t.Errorf("%v : accepté (%d) %s", args, code, se.String())
 		}
 	}
+	// Version interne : mot de passe maître exigé ; refusé, rien n'est produit ni noté.
+	unlock := reportUnlock
+	defer func() { reportUnlock = unlock }()
+	reportUnlock = func(io.Writer) error {
+		return errors.New("mot de passe maître refusé : version interne non produite")
+	}
+	internalOut := filepath.Join(dir, "interne.pdf")
+	se.Reset()
+	if code := runReport([]string{"--data", dir, "--client", "acme", "--internal", "-o", internalOut}, &so, &se, now); code == 0 || !strings.Contains(se.String(), "mot de passe maître refusé") {
+		t.Fatalf("version interne sans mot de passe : %d %s", code, se.String())
+	}
+	if _, err := os.Stat(internalOut); err == nil {
+		t.Fatal("version interne écrite sans mot de passe")
+	}
+	if issued, _ := st.ReportsIssued(ctx, "acme"); len(issued) != 1 {
+		t.Fatalf("report_issued sans mot de passe : %+v", issued)
+	}
+	reportUnlock = func(io.Writer) error { return nil }
+	if code := runReport([]string{"--data", dir, "--client", "acme", "--internal", "-o", internalOut}, &so, &se, now); code != 0 {
+		t.Fatalf("version interne : %s", se.String())
+	}
+
 	zip := filepath.Join(dir, "m.zip")
 	if code := runReport([]string{"--data", dir, "--all", "-o", zip}, &so, &se, now); code != 0 {
 		t.Fatalf("--all : %s", se.String())

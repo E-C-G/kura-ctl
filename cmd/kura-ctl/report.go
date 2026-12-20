@@ -13,11 +13,14 @@ import (
 
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/rapport"
+	"github.com/E-C-G/kura-ctl/internal/secrets"
 	"github.com/E-C-G/kura-ctl/internal/store"
+	"golang.org/x/term"
 )
 
 // runReport : kura-ctl report, le rapport mensuel d'un client (ou de tous, en zip) sans
-// ouvrir la console. Il ne lit que la base : ni mot de passe maître, ni Wasabi. Le PDF
+// ouvrir la console. Il ne lit que la base, jamais Wasabi ; la version interne
+// demande le mot de passe maître. Le PDF
 // est celui que produirait la console le même jour avec les mêmes données.
 func runReport(args []string, stdout, stderr io.Writer, now time.Time) int {
 	def, _ := os.UserConfigDir()
@@ -84,6 +87,11 @@ func runReport(args []string, stdout, stderr io.Writer, now time.Time) int {
 	} else {
 		v := rapport.ForClient
 		if *internal {
+			// La version interne (coûts, marge, clés, notes) demande le mot de passe
+			// maître, comme dans la console : sans lui, rien n'est produit ni noté.
+			if err := reportUnlock(stderr); err != nil {
+				return fail(err)
+			}
 			v = rapport.Internal
 		}
 		p, err := rapport.Produce(ctx, st, strings.TrimSpace(*client), m, v, fiche.Lang(l), now, "commande")
@@ -104,4 +112,23 @@ func runReport(args []string, stdout, stderr io.Writer, now time.Time) int {
 	}
 	fmt.Fprintf(stdout, "%s écrit (%s), noté au journal d'audit.\n", name, what)
 	return 0
+}
+
+// reportUnlock : mot de passe maître lu sur le terminal, sans écho, et vérifié par le
+// coffre de la console. Remplacé dans les tests.
+var reportUnlock = func(stderr io.Writer) error {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return errors.New("--internal demande le mot de passe maître, saisi au terminal")
+	}
+	fmt.Fprint(stderr, "Mot de passe maître : ")
+	pw, err := term.ReadPassword(fd)
+	fmt.Fprintln(stderr)
+	if err != nil {
+		return fmt.Errorf("mot de passe maître illisible : %w", err)
+	}
+	if _, err := secrets.System().Unlock(string(pw)); err != nil {
+		return errors.New("mot de passe maître refusé : version interne non produite")
+	}
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +125,36 @@ func TestFlips(t *testing.T) {
 	}
 	if _, err := c.Flips(context.Background(), "../checks"); err == nil {
 		t.Fatal("unique_key invalide accepté")
+	}
+}
+
+// La clé d'API ne suit pas une redirection, et le client réel ne joint pas une
+// adresse interne.
+func TestNoRedirectNoInternalAddress(t *testing.T) {
+	var keys []string
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get("X-Api-Key"))
+		if r.URL.Path != "/ailleurs" {
+			http.Redirect(w, r, "/ailleurs", http.StatusFound)
+		}
+	}))
+	defer ts.Close()
+	_, err := (&Client{Base: ts.URL, Key: "cle-lecture", HTTP: ts.Client()}).Checks(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "redirection non suivie") || len(keys) != 1 {
+		t.Fatalf("redirection : %v, %d appel(s)", err, len(keys))
+	}
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
+	_, err = (&Client{Base: ts.URL, Key: "cle-lecture"}).Checks(context.Background())
+	if !errors.Is(err, ErrInternalAddress) || len(keys) != 1 {
+		t.Fatalf("adresse interne : %v, %d appel(s)", err, len(keys))
+	}
+	for _, a := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.10", "169.254.169.254", "fd00::1", "::1"} {
+		if !InternalAddr(netip.MustParseAddr(a)) {
+			t.Errorf("%s pris pour public", a)
+		}
+	}
+	if InternalAddr(netip.MustParseAddr("1.1.1.1")) {
+		t.Error("1.1.1.1 pris pour interne")
 	}
 }

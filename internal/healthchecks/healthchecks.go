@@ -13,10 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -198,10 +201,20 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: publicTransport()}
+	}
+	if hc.CheckRedirect == nil {
+		// Aucune redirection suivie : la clé d'API ne part jamais vers une autre
+		// adresse que celle des réglages.
+		cp := *hc
+		cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc = &cp
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrInternalAddress) {
+			return nil, ErrInternalAddress
+		}
 		// L'erreur de net/http cite l'URL, jamais l'en-tête : la clé n'y est pas.
 		return nil, fmt.Errorf("healthchecks injoignable : %w", err)
 	}
@@ -217,6 +230,8 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, ErrRateLimited
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, ErrCheckNotFound
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, fmt.Errorf("healthchecks : réponse %d, redirection non suivie (corriger l'adresse de l'API)", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("healthchecks : réponse %d", resp.StatusCode)
 	case len(body) > maxBody:
@@ -224,6 +239,54 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	}
 	return body, nil
 }
+
+// ErrInternalAddress : l'adresse de l'API se résout en adresse interne.
+var ErrInternalAddress = errors.New("adresse de l'API : adresse interne refusée (bouclage, réseau privé ou lien local)")
+
+// publicTransport : transport qui ne se connecte qu'à une adresse publique, contrôlée
+// après la résolution du nom, à la connexion même. Derrière un mandataire
+// (HTTPS_PROXY), c'est lui qui joint l'API : la connexion au mandataire n'est pas
+// contrôlée.
+func publicTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	proxy := t.Proxy
+	plain := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	checked := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: refuseInternal}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if proxy != nil {
+			if u, err := proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: addr}}); err == nil && u != nil {
+				return plain.DialContext(ctx, network, addr)
+			}
+		}
+		return checked.DialContext(ctx, network, addr)
+	}
+	return t
+}
+
+func refuseInternal(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return err
+	}
+	if InternalAddr(ip) {
+		return ErrInternalAddress
+	}
+	return nil
+}
+
+// InternalAddr : adresse non publique (bouclage, privée, unique locale, lien local,
+// non spécifiée, multidiffusion, partagée 100.64.0.0/10).
+func InternalAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || cgnat.Contains(ip)
+}
+
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 func parseChecks(body []byte) ([]Check, error) {
 	var raw struct {
