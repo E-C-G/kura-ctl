@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -98,6 +99,37 @@ type view struct {
 	Error   string
 	Notice  string
 	Data    any
+	Crumbs  []crumb // fil d'Ariane, déduit de Nav et Title par render
+}
+
+// crumb est une étape du fil d'Ariane ; la dernière n'a pas de lien.
+type crumb struct{ Label, Href string }
+
+// navSections donne le libellé et l'adresse de chaque entrée du menu.
+var navSections = map[string]crumb{
+	"buckets":  {"Buckets", "/buckets"},
+	"reports":  {"Rapports", "/rapports"},
+	"audit":    {"Journal", "/audit"},
+	"settings": {"Réglages", "/settings"},
+}
+
+// crumbsOf déduit le fil d'Ariane de l'entrée du menu et du titre de la page :
+// « Buckets › acme-srv01 », ou « Buckets › acme-srv01 › Retirer du suivi » pour un titre
+// « Retirer du suivi · acme-srv01 ». Rien pour la vue d'ensemble et les pages de menu.
+func crumbsOf(nav, title string) []crumb {
+	sec, ok := navSections[nav]
+	if !ok || title == "" || title == sec.Label || (nav == "audit" && title == "Journal d'audit") {
+		return nil
+	}
+	out := []crumb{sec}
+	if what, name, ok := strings.Cut(title, " · "); ok && nav == "buckets" {
+		return append(out, crumb{name, "/buckets/" + url.PathEscape(name)}, crumb{Label: what})
+	}
+	if strings.HasPrefix(title, "Paquet de ") && nav == "buckets" {
+		name := strings.TrimPrefix(title, "Paquet de ")
+		return append(out, crumb{name, "/buckets/" + url.PathEscape(name)}, crumb{Label: "Paquet"})
+	}
+	return append(out, crumb{Label: title})
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, v view) {
@@ -113,6 +145,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, v v
 		}
 	}
 	v.Version = s.Version
+	if v.Crumbs == nil && v.CSRF != "" {
+		v.Crumbs = crumbsOf(v.Nav, v.Title)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := t.Execute(w, v); err != nil {
 		s.Log.Error("rendu", "page", page, "err", err)
