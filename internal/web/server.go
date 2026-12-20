@@ -261,6 +261,8 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /buckets/{name}/cles/{id}/{action}", s.keyAction)
 	app.HandleFunc("POST /buckets/{name}/signature", s.createSigningPack)
 	app.HandleFunc("POST /buckets/{name}/signature/revoquer", s.revokeSigning)
+	app.HandleFunc("GET /buckets/{name}/certificats/importer", s.certImportPage)
+	app.HandleFunc("POST /buckets/{name}/certificats/importer", s.certImportSubmit)
 	app.HandleFunc("GET /buckets/{name}/retirer", s.removePreview)
 	app.HandleFunc("POST /buckets/{name}/retirer", s.removeApply)
 	app.HandleFunc("GET /buckets/{name}/poste", s.postePage)

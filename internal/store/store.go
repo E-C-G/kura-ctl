@@ -249,6 +249,22 @@ var migrations = []string{
 		revoked_at    TEXT
 	);
 	CREATE INDEX poste_signing_keys_bucket ON poste_signing_keys(bucket);`,
+	// 14 : certificats de PRA importés (EVO-22, lot 3), vérifiés avant d'être gardés.
+	// signed : le fichier tel qu'importé (aucun secret), pour le PDF et sa pièce jointe.
+	`CREATE TABLE pra_certificates (
+		digest        TEXT PRIMARY KEY,
+		bucket        TEXT NOT NULL REFERENCES buckets(name),
+		run_id        TEXT NOT NULL,
+		number        TEXT NOT NULL,
+		fingerprint   TEXT NOT NULL,
+		result        TEXT NOT NULL,
+		tested_at     TEXT NOT NULL,
+		issued_at     TEXT NOT NULL,
+		imported_at   TEXT NOT NULL,
+		signed        BLOB NOT NULL,
+		UNIQUE (bucket, run_id)
+	);
+	CREATE INDEX pra_certificates_bucket ON pra_certificates(bucket, tested_at);`,
 }
 
 func (s *Store) migrate() error {

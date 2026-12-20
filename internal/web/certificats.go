@@ -1,0 +1,289 @@
+package web
+
+// Certificats de PRA importés (EVO-22, lot 3). L'éditeur dépose ou colle le
+// .kura-pra.json produit par le poste ; la console le vérifie (certificat.Check),
+// montre un aperçu, puis le garde après la saisie du nom du bucket. Aucune écriture
+// chez Wasabi.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/E-C-G/kura-agent/pkg/pra"
+	"github.com/E-C-G/kura-ctl/internal/certificat"
+	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/poste"
+	"github.com/E-C-G/kura-ctl/internal/store"
+	"github.com/E-C-G/kura-ctl/internal/wasabi"
+)
+
+// certSummary : chiffres d'un certificat, mis en forme pour les pages.
+type certSummary struct {
+	Number, Result, ResultClass string
+	TestedAt, EndedAt           time.Time
+	Scheduled                   bool
+	LastSuccess                 time.Time // RPO : dernière sauvegarde réussie avant le test
+	LastSuccessAge              string
+	SuccessRate                 string // sur la fenêtre du RPO ("" : inconnu)
+	MaxGap                      string
+	Duration, EstimatedFull     string // RTO
+	Throughput                  string
+	Files                       int
+	Bytes                       int64
+	Agent                       string
+	Warnings                    []string
+	Message                     string
+}
+
+func summarize(p pra.Payload) certSummary {
+	s := certSummary{Number: p.Number, Result: certificat.ResultLabel(p.Result), ResultClass: "badge ok",
+		TestedAt: p.Test.StartedAt, EndedAt: p.Test.EndedAt, Scheduled: p.Test.Scheduled,
+		Duration: certificat.Duration(p.RTO.DurationS), Files: p.RTO.Files, Bytes: p.RTO.Bytes,
+		Agent: p.Versions.Agent, Warnings: p.Warnings, Message: p.Message}
+	if p.Result == pra.ResultPartial {
+		s.ResultClass = "badge sev-moyenne"
+	}
+	if p.RPO.LastSuccess != nil {
+		s.LastSuccess = *p.RPO.LastSuccess
+		s.LastSuccessAge = certificat.Duration(p.RPO.LastSuccessAgeS)
+	}
+	if p.RPO.SuccessRate != nil {
+		s.SuccessRate = strings.Replace(fmt.Sprintf("%.0f %%", *p.RPO.SuccessRate*100), ".", ",", 1)
+	}
+	if p.RPO.MaxGapS != nil {
+		s.MaxGap = certificat.Duration(*p.RPO.MaxGapS)
+	}
+	if p.RTO.EstimatedFullS > 0 {
+		s.EstimatedFull = certificat.Duration(p.RTO.EstimatedFullS)
+	}
+	if p.RTO.ThroughputBps > 0 {
+		s.Throughput = frNum(jobs.HumanBytes(p.RTO.ThroughputBps)) + "/s"
+	}
+	return s
+}
+
+type certImport struct {
+	Bucket  store.Bucket
+	Text    string
+	Err     string
+	Preview bool
+	Sum     certSummary
+	Digest  string
+	Key     store.SigningKey
+}
+
+const certFormMax = pra.MaxSize + 64<<10
+
+func (s *Server) certImportPage(w http.ResponseWriter, r *http.Request) {
+	b, err := s.Store.Bucket(r.Context(), r.PathValue("name"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.render(w, r, "cert_import", view{Title: "Importer un certificat de PRA · " + b.Name, Nav: "buckets", Data: certImport{Bucket: b}})
+}
+
+// certText : fichier déposé, sinon texte collé.
+func certText(r *http.Request) (string, error) {
+	if f, _, err := r.FormFile("fichier"); err == nil {
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, pra.MaxSize+1))
+		if err != nil {
+			return "", err
+		}
+		if len(data) > 0 {
+			return string(data), nil
+		}
+	}
+	return r.FormValue("certificat"), nil
+}
+
+func (s *Server) certImportSubmit(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	b, err := s.Store.Bucket(ctx, r.PathValue("name"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	d := certImport{Bucket: b}
+	show := func(msg string) {
+		d.Err = msg
+		s.render(w, r, "cert_import", view{Title: "Importer un certificat de PRA · " + b.Name, Nav: "buckets", Data: d})
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, certFormMax)
+	if err := r.ParseMultipartForm(certFormMax); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		show("Certificat refusé, rien n'a été gardé : fichier de plus de 1 Mio, pas un certificat de PRA.")
+		return
+	}
+	text, err := certText(r)
+	if err != nil {
+		show("Certificat illisible : " + err.Error() + ".")
+		return
+	}
+	d.Text = strings.TrimSpace(text)
+	if d.Text == "" {
+		show("Rien à importer : déposer le fichier .kura-pra.json du poste, ou coller son contenu.")
+		return
+	}
+	confirm := r.FormValue("etape") == "confirmer"
+	keys, err := s.Store.SigningKeys(ctx, b.Name)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	c, err := certificat.Check([]byte(d.Text), certificat.Inputs{Bucket: b, Keys: keys, Now: s.now(),
+		Seen: func(id string) (bool, error) { return s.Store.CertificateSeen(ctx, b.Name, id) }})
+	var refused *certificat.Refused
+	if errors.As(err, &refused) {
+		if confirm {
+			_ = s.Store.Audit(ctx, "certificat de PRA importé", b.Name, store.ResultError, "refusé : "+refused.Reason)
+		}
+		show("Certificat refusé, rien n'a été gardé : " + refused.Reason + ".")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d.Preview, d.Sum, d.Digest, d.Key = true, summarize(c.Payload), c.Digest, c.Key
+	if !confirm {
+		show("")
+		return
+	}
+	if r.FormValue("seen") != c.Digest {
+		show("Le certificat a changé depuis l'aperçu : vérifier l'aperçu ci-dessous, puis confirmer à nouveau.")
+		return
+	}
+	if !confirmed(r, b) {
+		show("Certificat non importé : pour confirmer, retaper exactement le nom du bucket.")
+		return
+	}
+	if err := s.Store.AddCertificate(ctx, c.Record()); errors.Is(err, store.ErrCertificateSeen) {
+		show("Certificat refusé, rien n'a été gardé : test " + c.Payload.RunID + " déjà importé.")
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	_ = s.Store.Audit(ctx, "certificat de PRA importé", b.Name, store.ResultOK,
+		fmt.Sprintf("n° %s, test %s du %s, %s, empreinte du certificat %s, clé %s", c.Payload.Number, c.Payload.RunID,
+			dateTimeFR(c.Payload.Test.StartedAt), certificat.ResultLabel(c.Payload.Result), c.Digest, c.Key.Fingerprint))
+	s.flash(r, "Certificat de PRA "+c.Payload.Number+" importé : signature, poste et date vérifiés.")
+	redirect(w, r, "/buckets/"+b.Name+"#certificats")
+}
+
+// certPanel : certificats d'un bucket, sur sa page.
+type certPanel struct {
+	Certs      []certRow
+	Error      string
+	Status     certStatus
+	HasSigning bool // une clé de signature en service
+}
+
+type certRow struct {
+	store.Certificate
+	ResultLabel string
+}
+
+// certStatus : état du dernier certificat d'un poste, pour la page et la vue d'ensemble.
+type certStatus struct {
+	Last      store.Certificate
+	Has       bool
+	Stale     bool          // trop ancien
+	None      bool          // poste équipé d'une clé depuis plus que le seuil, sans certificat
+	StaleFor  time.Duration // seuil
+	StaleDays int
+	Message   string // "" : rien à signaler
+}
+
+// certStatusOf : seuil = fréquence du test planifié du poste + 7 jours, ou 90 jours.
+// « Aucun certificat » ne vise que les postes qui ont une clé de signature en service
+// depuis plus que ce seuil : un poste sans clé ne peut pas en produire.
+func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, last *store.Certificate, keys []store.SigningKey) certStatus {
+	var every time.Duration
+	if pc, err := s.Store.PosteConfig(ctx, b.Name); err == nil {
+		if plan, ok := poste.VerifyOf(pc.YAML, b.Platform); ok {
+			every = plan.Every
+		}
+	}
+	st := certStatus{StaleFor: certificat.StaleAfter(every)}
+	st.StaleDays = int(st.StaleFor.Hours() / 24)
+	now := s.now()
+	if last != nil {
+		st.Last, st.Has = *last, true
+		if now.Sub(last.TestedAt) > st.StaleFor {
+			st.Stale = true
+			st.Message = fmt.Sprintf("certificat de PRA trop ancien : dernier test certifié le %s (seuil %d jours)", dateFR(last.TestedAt), st.StaleDays)
+		}
+		return st
+	}
+	var since time.Time
+	for _, k := range keys {
+		if k.Status == store.SigningActive || k.Status == store.SigningReplaced {
+			if since.IsZero() || k.ActivatedAt.Before(since) {
+				since = k.ActivatedAt
+			}
+		}
+	}
+	if !since.IsZero() && now.Sub(since) > st.StaleFor {
+		st.None = true
+		st.Message = fmt.Sprintf("aucun certificat de PRA importé, clé de signature en service depuis le %s", dateFR(since))
+	}
+	return st
+}
+
+func (s *Server) certPanelFor(ctx context.Context, b store.Bucket) certPanel {
+	var p certPanel
+	certs, err := s.Store.Certificates(ctx, b.Name)
+	if err != nil {
+		p.Error = err.Error()
+		return p
+	}
+	keys, err := s.Store.SigningKeys(ctx, b.Name)
+	if err != nil {
+		p.Error = err.Error()
+		return p
+	}
+	for _, k := range keys {
+		p.HasSigning = p.HasSigning || k.Status == store.SigningActive
+	}
+	for _, c := range certs {
+		p.Certs = append(p.Certs, certRow{Certificate: c, ResultLabel: certificat.ResultLabel(c.Result)})
+	}
+	var last *store.Certificate
+	if len(certs) > 0 {
+		last = &certs[0]
+	}
+	p.Status = s.certStatusOf(ctx, b, last, keys)
+	return p
+}
+
+// certAlerts : certificats trop anciens et postes équipés sans certificat, pour la vue
+// d'ensemble.
+func (s *Server) certAlerts(ctx context.Context, buckets []jobs.BucketSummary) []jobs.Alert {
+	lasts, err := s.Store.LastCertificates(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []jobs.Alert
+	for _, bs := range buckets {
+		var last *store.Certificate
+		if c, ok := lasts[bs.Name]; ok {
+			last = &c
+		}
+		keys, err := s.Store.SigningKeys(ctx, bs.Name)
+		if err != nil || (last == nil && len(keys) == 0) {
+			continue
+		}
+		if st := s.certStatusOf(ctx, bs.Bucket, last, keys); st.Message != "" {
+			out = append(out, jobs.Alert{Severity: wasabi.Medium, Bucket: bs.Name, Message: st.Message,
+				Link: "/buckets/" + bs.Name + "/certificats/importer", LinkText: "Importer un certificat"})
+		}
+	}
+	return out
+}
