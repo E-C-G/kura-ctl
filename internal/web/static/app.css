@@ -34,7 +34,7 @@
 
 /* --- Socle ------------------------------------------------------------------------------ */
 * { box-sizing: border-box; }
-html { color-scheme: light dark; }
+html { color-scheme: light dark; scrollbar-gutter: stable; } /* pas de décalage quand la barre de défilement apparaît (onglets) */
 body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Cantarell, "DejaVu Sans", Roboto, sans-serif;
        background: var(--bg); color: var(--text); }
 a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
@@ -272,8 +272,8 @@ a.badge:hover { text-decoration: none; filter: brightness(.95); }
 .tabpanel[hidden] { display: none; }
 .tabpanel > section:first-child h2, .tabpanel > section:first-of-type > h2:first-child { margin-top: 4px; }
 .anchor { display: block; position: relative; top: -12px; }
-.cols-top > form.write { margin-top: 16px; }
-form.write h3 { margin-top: 0; }
+.cols-top > form.write, .cols-top > form.notice { margin-top: 16px; }
+form.write h3, form.notice h3 { margin-top: 0; }
 td.write-cell, tbody tr:hover > td.write-cell { background: var(--writebg); }
 .once { border: 1px solid var(--high); border-left-width: 4px; background: var(--highbg); }
 

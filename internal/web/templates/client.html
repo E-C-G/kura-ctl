@@ -1,7 +1,7 @@
 {{define "content"}}{{$d := .Data}}
 <div class="bhead">
 <h1>{{$d.Client.Code}}{{if and $d.Client.Name (ne $d.Client.Name $d.Client.Code)}} <span class="muted">· {{$d.Client.Name}}</span>{{end}}</h1>
-{{with $d.HC}}{{if .Configured}}<p class="hc-summary">Dernière sauvegarde : <span class="badge ok">{{.OK}} OK</span> {{if .Late}}<span class="badge sev-moyenne">{{.Late}} en retard</span> {{end}}{{if .Down}}<span class="badge sev-haute">{{.Down}} en échec</span> {{end}}{{if .Others}}<span class="muted">{{.Others}} en pause ou nouveau(x)</span> {{end}}{{if .Untracked}}<span class="muted">{{.Untracked}} non suivi(s)</span>{{end}}</p>{{end}}{{end}}
+{{with $d.HC}}{{if .Configured}}<p class="hc-summary">Dernière sauvegarde : <span class="badge ok">{{.OK}} OK</span> {{if .Late}}<span class="badge sev-moyenne">{{.Late}} en retard</span> {{end}}{{if .Down}}<span class="badge sev-critique">{{.Down}} en échec</span> {{end}}{{if .Others}}<span class="muted">{{.Others}} en pause ou nouveau(x)</span> {{end}}{{if .Untracked}}<span class="muted">{{.Untracked}} non suivi(s)</span>{{end}}</p>{{end}}{{end}}
 </div>
 <section>
 <h2>Buckets</h2>

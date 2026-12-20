@@ -14,8 +14,8 @@
   {{if $d.HC.Configured}}
   <svg class="ring" viewBox="0 0 64 64" role="img" aria-label="{{$n.OK}} poste(s) OK sur {{$n.Total}}"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" cx="32" cy="32" r="26" stroke-dasharray="{{$n.Dash}}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle">{{$n.OK}}/{{$n.Total}}</text></svg>
   <div class="night-main">
-    <p class="night-title">{{if $d.HC.Faults}}<span class="badge sev-haute">{{$d.HC.Faults}} poste(s) en défaut</span>{{else}}<span class="badge ok">aucun poste en défaut</span>{{end}}</p>
-    <p class="night-counts"><span>{{$n.OK}} OK</span>{{if $n.Late}} · <span class="sev-moyenne">{{$n.Late}} en retard</span>{{end}}{{if $n.Down}} · <span class="sev-haute">{{$n.Down}} en échec</span>{{end}}{{if $n.Others}} · <span class="muted">{{$n.Others}} en pause ou nouveau(x)</span>{{end}}{{if $n.Off}} · <span class="muted">{{$n.Off}} non suivi(s)</span>{{end}}</p>
+    <p class="night-title">{{if $d.HC.Faults}}<span class="badge sev-critique">{{$d.HC.Faults}} poste(s) en défaut</span>{{else}}<span class="badge ok">aucun poste en défaut</span>{{end}}</p>
+    <p class="night-counts"><span>{{$n.OK}} OK</span>{{if $n.Late}} · <span class="sev-moyenne">{{$n.Late}} en retard</span>{{end}}{{if $n.Down}} · <span class="sev-critique">{{$n.Down}} en échec</span>{{end}}{{if $n.Others}} · <span class="muted">{{$n.Others}} en pause ou nouveau(x)</span>{{end}}{{if $n.Off}} · <span class="muted">{{$n.Off}} non suivi(s)</span>{{end}}</p>
     <p class="hint">État healthchecks relevé le {{datetime $d.HC.Status.OKAt}} · dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
   </div>
   {{else}}

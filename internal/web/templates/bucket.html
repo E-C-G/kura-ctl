@@ -72,6 +72,7 @@
 </div>
 
 <div class="tabpanel" id="onglet-reglages" aria-label="Réglages">
+<span id="ecarts" class="anchor"></span>
 <section class="cols">
   <div>
     <h2>Écarts au modèle « sauvegarde standard »</h2>
@@ -154,7 +155,7 @@
   {{else}}<p class="muted">Aucune clé créée par la console pour ce poste.</p>{{end}}
   {{if $d.Keys.Admin.OK}}
   <section class="cols cols-top">
-  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off" class="write">
+  <form method="post" action="/buckets/{{$d.Name}}/cles" autocomplete="off" class="{{if and $d.PosteCfg.Saved (not $d.PosteCfg.Err)}}write{{else}}notice{{end}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="once" value="{{$d.Keys.Once}}">
     <input type="hidden" name="paquet" value="installation">
     <h3>Installation complète du poste</h3>
@@ -231,6 +232,7 @@
 </div>
 
 <div class="tabpanel" id="onglet-usage" aria-label="Usage">
+<span id="usage" class="anchor"></span>
 <section>
   <h2>Usage sur 12 mois</h2>
   <canvas class="chart" data-usage="/api/usage?days=365&amp;bucket={{$d.Name}}" height="90"></canvas>
@@ -255,7 +257,7 @@
   <h2>Changements d'état</h2>
   {{if not $d.HC.Flips}}<p class="muted">Aucun changement d'état relevé.</p>{{end}}
   {{with $d.HC.Flips}}
-  <table class="kv">{{range .}}<tr><th>{{datetime .At}}</th><td>{{if .Up}}<span class="badge ok">retour à OK</span>{{else}}<span class="badge sev-haute">échec ou absente</span>{{end}}{{with .Since}} <span class="muted">après {{.}}</span>{{end}}</td></tr>{{end}}</table>
+  <table class="kv">{{range .}}<tr><th>{{datetime .At}}</th><td>{{if .Up}}<span class="badge ok">retour à OK</span>{{else}}<span class="badge sev-critique">échec ou absente</span>{{end}}{{with .Since}} <span class="muted">après {{.}}</span>{{end}}</td></tr>{{end}}</table>
   <p class="hint">Gardés dans la console sans limite ; healthchecks n'en garde que trois mois.</p>{{end}}
 </section>
 </div>

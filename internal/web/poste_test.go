@@ -82,6 +82,11 @@ func TestPosteConfigPage(t *testing.T) {
 	if !strings.Contains(body, "Préparer la configuration du poste") || strings.Contains(body, "Créer une clé et le kit") {
 		t.Fatal("page du bucket : configuration du poste absente ou kit proposé sans configuration")
 	}
+	// Sans configuration, l'installation complète n'écrit rien : encadré neutre, pas d'encadré d'écriture.
+	if !strings.Contains(body, `class="notice">
+    <input type="hidden" name="csrf"`) {
+		t.Error("installation complète sans configuration : encadré d'écriture affiché")
+	}
 	m := yamlRe.FindStringSubmatch(hn.do("GET", "/buckets/acme-srv01/poste", nil, nil).Body.String())
 	if m == nil {
 		t.Fatal("modèle absent")
