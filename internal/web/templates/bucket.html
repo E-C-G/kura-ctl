@@ -131,6 +131,17 @@
     {{else}}<span class="badge ok">prête</span> enregistrée le {{datetime $d.PosteCfg.UpdatedAt}} · {{$d.Platform.Label}} · {{len $d.PosteCfg.Checked.Config.Jobs}} job(s) · <a href="/buckets/{{$d.Name}}/poste">voir ou modifier</a>{{end}}
     {{if $d.PosteCfg.Saved}}{{if $d.PosteCfg.Sync.Pending}} · <span class="badge sev-moyenne">à appliquer sur le poste</span>{{else if not $d.PosteCfg.Sync.Known}} · <span class="muted">version du poste inconnue</span>{{end}} · <a href="/buckets/{{$d.Name}}/poste/importer">importer depuis le poste</a>{{else}} · <a href="/buckets/{{$d.Name}}/poste/importer">ou l'importer depuis le poste</a>{{end}}</p>
 
+  <details{{if not $d.Poste}} open{{end}}>
+    <summary>Nom du poste : {{with $d.Poste}}<strong>{{.}}</strong>{{else}}<span class="badge sev-moyenne">non renseigné</span>{{end}}</summary>
+    <form method="post" action="/buckets/{{$d.Name}}/poste/nom" autocomplete="off" class="narrow" hx-boost="false">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Nom du poste<input name="poste" value="{{$d.Poste}}" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,62}" spellcheck="false"></label>
+      <p class="hint">Le nom d'hôte du poste (Windows : Paramètres › Système › Informations, « Nom de l'appareil » ; Linux : <code>hostname</code>), que kura-agent inscrit dans ses certificats de PRA : un certificat d'un autre nom est refusé. Rien n'est écrit chez Wasabi.</p>
+      <label>Retaper le nom du bucket pour confirmer<input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Name}}"></label>
+      <button class="ghost">Enregistrer le nom</button>
+    </form>
+  </details>
+
 <span id="cles" class="anchor"></span>
   <h2>Clés du poste</h2>
   {{with $d.Keys.Error}}<p class="flash error">{{.}}</p>{{end}}

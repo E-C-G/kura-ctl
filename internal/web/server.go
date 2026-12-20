@@ -268,6 +268,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("POST /buckets/{name}/retirer", s.removeApply)
 	app.HandleFunc("GET /buckets/{name}/poste", s.postePage)
 	app.HandleFunc("POST /buckets/{name}/poste", s.posteSubmit)
+	app.HandleFunc("POST /buckets/{name}/poste/nom", s.posteNameSubmit)
 	app.HandleFunc("GET /buckets/{name}/poste/importer", s.posteImportPage)
 	app.HandleFunc("POST /buckets/{name}/poste/importer", s.posteImportSubmit)
 	app.HandleFunc("GET /buckets/{name}/poste/config.yaml", s.posteDownload)

@@ -303,3 +303,41 @@ func TestOnlyRevokedKeyIsAlerted(t *testing.T) {
 		t.Fatalf("alerte absente :\n%s", o)
 	}
 }
+
+// Un certificat refusé pour le nom du poste s'importe une fois ce nom corrigé dans la
+// console : validation, confirmation par le nom du bucket, ligne d'audit.
+func TestPosteNameFixUnblocksCertificate(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	ctx := context.Background()
+	key := posteSigningKey(t, hn, hn.now().Add(-30*24*time.Hour))
+	cert := certFor(t, key, hn.now().Add(-time.Hour), func(p *pra.Payload) { p.Host = "Dell-Eric-2" })
+	importBody := func() string {
+		return html.UnescapeString(hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}}, nil).Body.String())
+	}
+	if body := importBody(); !strings.Contains(body, "certificat du poste Dell-Eric-2, pas de SRV01 : si c'est bien le poste de ce bucket, corriger son nom") {
+		t.Fatalf("refus attendu :\n%s", body)
+	}
+	page := html.UnescapeString(hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String())
+	if !strings.Contains(page, `action="/buckets/acme-srv01/poste/nom"`) {
+		t.Fatal("page du bucket sans formulaire du nom du poste")
+	}
+	nameForm := func(poste, confirm string) url.Values {
+		return url.Values{"csrf": {tok}, "poste": {poste}, "confirm": {confirm}}
+	}
+	for _, f := range []url.Values{nameForm("Dell Eric 2", "acme-srv01"), nameForm("", "acme-srv01"), nameForm("Dell-Eric-2", "acme")} {
+		expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste/nom", f, nil), "/buckets/acme-srv01")
+		if b, _ := hn.st.Bucket(ctx, "acme-srv01"); b.Poste != "SRV01" {
+			t.Fatalf("nom changé malgré le refus : %q", b.Poste)
+		}
+	}
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste/nom", nameForm("Dell-Eric-2", "acme-srv01"), nil), "/buckets/acme-srv01")
+	if b, _ := hn.st.Bucket(ctx, "acme-srv01"); b.Poste != "Dell-Eric-2" {
+		t.Fatalf("nom du poste : %q", b.Poste)
+	}
+	if audit := html.UnescapeString(hn.do("GET", "/audit", nil, nil).Body.String()); !strings.Contains(audit, "nom du poste modifié") || !strings.Contains(audit, "SRV01 → Dell-Eric-2") {
+		t.Fatalf("journal :\n%s", audit)
+	}
+	if body := importBody(); !seenDigestRe.MatchString(body) {
+		t.Fatalf("aperçu attendu après correction du nom :\n%s", body)
+	}
+}

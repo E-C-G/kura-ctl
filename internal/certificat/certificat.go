@@ -102,10 +102,10 @@ func Check(data []byte, in Inputs) (Checked, error) {
 		return Checked{}, refuse("certificat du bucket %s, pas de %s", p.Bucket, in.Bucket.Name)
 	}
 	if in.Bucket.Poste == "" {
-		return Checked{}, refuse("nom du poste non renseigné pour ce bucket dans la console : le renseigner, puis importer de nouveau")
+		return Checked{}, refuse("nom du poste non renseigné pour ce bucket dans la console : le renseigner (page du bucket, onglet Poste et clés), puis importer de nouveau")
 	}
 	if !strings.EqualFold(p.Host, in.Bucket.Poste) {
-		return Checked{}, refuse("certificat du poste %s, pas de %s", p.Host, in.Bucket.Poste)
+		return Checked{}, refuse("certificat du poste %s, pas de %s : si c'est bien le poste de ce bucket, corriger son nom dans la console (page du bucket, onglet Poste et clés), puis importer de nouveau", p.Host, in.Bucket.Poste)
 	}
 	if p.Test.EndedAt.After(in.Now.Add(ClockSkew)) || p.IssuedAt.After(in.Now.Add(ClockSkew)) {
 		return Checked{}, refuse("test daté du %s, dans le futur : vérifier l'horloge du poste", day(p.Test.EndedAt))

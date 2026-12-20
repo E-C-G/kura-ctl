@@ -821,6 +821,19 @@ func (s *Store) ImportPosteConfig(ctx context.Context, bucket string, platform P
 	return s.SetPosteSHA(ctx, bucket, posteSHA)
 }
 
+// SetBucketPoste change le nom du poste d'un bucket suivi (celui que portent ses
+// certificats de PRA et ses documents).
+func (s *Store) SetBucketPoste(ctx context.Context, bucket, poste string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE buckets SET poste = ? WHERE name = ? AND removed_at IS NULL`, poste, bucket)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetPosteSHA note l'empreinte de la configuration désormais connue sur le poste
 // (importée, installée par un paquet, ou appliquée par config apply).
 func (s *Store) SetPosteSHA(ctx context.Context, bucket, posteSHA string) error {

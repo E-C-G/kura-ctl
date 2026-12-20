@@ -949,7 +949,10 @@ chemin) ou coller son contenu. La console vérifie, avec le code de kura-agent (
 - la signature, par une clé de signature **de ce poste**, jamais révoquée, et **en service à la
   date du test** (entre sa mise en service et son remplacement) ;
 - le bucket et le nom du poste (casse ignorée) ; un bucket sans nom de poste dans la console
-  est refusé ;
+  est refusé. kura-agent inscrit le nom d'hôte du poste (Windows : « Nom de l'appareil ») ; si le
+  nom saisi à la création du bucket est différent, le corriger dans l'onglet *Poste et clés* de
+  la page du bucket (*Nom du poste*, confirmation par le nom du bucket, ligne d'audit avec
+  l'ancien et le nouveau nom ; rien n'est écrit chez Wasabi), puis importer de nouveau ;
 - que ce test (`run_id`) n'a pas déjà été importé pour ce poste ;
 - que la date du test n'est ni dans le futur (5 minutes d'avance tolérées pour l'horloge du
   poste) ni vieille de plus de 90 jours.
