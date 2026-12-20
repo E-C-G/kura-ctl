@@ -20,6 +20,7 @@ import (
 	"html/template"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/E-C-G/kura-ctl/internal/pdf"
 )
@@ -185,9 +186,17 @@ type Doc struct {
 	Sections    []Section
 	Fingerprint string // empreinte de ce qui est décrit (configuration, réglages, clés, champs)
 	Footer      string
-	Letterhead  *Letterhead // en-tête de l'entreprise sur chaque page (facultatif)
-	PageNote    string      // mention en gras en haut de chaque page (document interne…)
-	NoBrand     bool        // PDF sans la marque « Sauvegarde Kura » (remise en marque blanche, EVO-35)
+	Letterhead  *Letterhead  // en-tête de l'entreprise sur chaque page (facultatif)
+	PageNote    string       // mention en gras en haut de chaque page (document interne…)
+	NoBrand     bool         // PDF sans la marque « Sauvegarde Kura » (remise en marque blanche, EVO-35)
+	Attachments []Attachment // fichiers joints au PDF (certificat signé, EVO-22)
+}
+
+// Attachment : fichier joint au PDF, tel quel.
+type Attachment struct {
+	Name, Desc, Mime string
+	Data             []byte
+	Mod              time.Time
 }
 
 // FingerprintShort : empreinte lisible, imprimée dans l'en-tête (16 caractères par

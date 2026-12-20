@@ -51,6 +51,9 @@ func PDFBook(title string, created time.Time, docs ...Doc) []byte {
 		r := &render{w: w, lang: d.Lang, d: &d}
 		r.newPage()
 		r.doc(d)
+		for _, a := range d.Attachments {
+			w.Attach(a.Name, a.Desc, a.Mime, a.Data, a.Mod)
+		}
 		n := w.Pages() - first
 		for i := 0; i < n; i++ {
 			w.SetPage(first + i)

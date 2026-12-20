@@ -290,11 +290,12 @@
   {{with $d.Certs.Status.Message}}<p class="flash error">{{.}}.</p>{{end}}
   {{if $d.Certs.Certs}}
   <table>
-    <thead><tr><th>Test</th><th>N°</th><th>Résultat</th><th>Clé</th><th>Importé</th></tr></thead>
+    <thead><tr><th>Test</th><th>N°</th><th>Résultat</th><th>Clé</th><th>Importé</th><th></th></tr></thead>
     <tbody>{{range $d.Certs.Certs}}
     <tr><td>{{datetime .TestedAt}}</td><td>{{.Number}}<br><span class="hint">{{.RunID}}</span></td>
       <td><span class="badge {{if eq .Result "ok"}}ok{{else}}sev-moyenne{{end}}">{{.ResultLabel}}</span></td>
-      <td><code>{{.Fingerprint}}</code></td><td>{{datetime .ImportedAt}}<br><span class="hint" title="{{.Digest}}">empreinte {{printf "%.12s" .Digest}}…</span></td></tr>
+      <td><code>{{.Fingerprint}}</code></td><td>{{datetime .ImportedAt}}<br><span class="hint" title="{{.Digest}}">empreinte {{printf "%.12s" .Digest}}…</span></td>
+      <td><a href="/buckets/{{$d.Name}}/certificats/{{.Digest}}/pdf" hx-boost="false">PDF</a></td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p class="muted">Aucun certificat importé.{{if not $d.Certs.HasSigning}} Le poste n'a pas de clé de signature en service : lui remettre un paquet qui en porte une (<a href="#signature">clés de signature</a>).{{end}}</p>{{end}}

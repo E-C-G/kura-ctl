@@ -199,3 +199,37 @@ func TestCertificateAlerts(t *testing.T) {
 		t.Fatal("en-tête du bucket sans l'alerte")
 	}
 }
+
+func TestCertificatePDF(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	ctx := context.Background()
+	key := posteSigningKey(t, hn, hn.now().Add(-30*24*time.Hour))
+	cert := certFor(t, key, hn.now().Add(-24*time.Hour), nil)
+	body := html.UnescapeString(hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}}, nil).Body.String())
+	m := seenDigestRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("aperçu :\n%s", body)
+	}
+	hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}, "etape": {"confirmer"}, "seen": {m[1]}, "confirm": {"acme-srv01"}}, nil)
+	if !strings.Contains(hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String(), "/certificats/"+m[1]+"/pdf") {
+		t.Fatal("lien du PDF absent de l'historique")
+	}
+	rec := hn.do("GET", "/buckets/acme-srv01/certificats/"+m[1]+"/pdf", nil, nil)
+	pdf := rec.Body.Bytes()
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/pdf" || !strings.Contains(rec.Header().Get("Content-Disposition"), "certificat-pra-srv01-") ||
+		!bytes.Contains(pdf, bytes.TrimSpace(cert)) || !bytes.Contains(pdf, []byte("signature valide")) || !bytes.Contains(pdf, []byte("/EmbeddedFiles")) {
+		t.Fatalf("PDF : %d %v", rec.Code, rec.Header())
+	}
+	if rec := hn.do("GET", "/buckets/acme-srv01/certificats/"+strings.Repeat("0", 64)+"/pdf", nil, nil); rec.Code != 404 {
+		t.Fatalf("certificat inconnu : %d", rec.Code)
+	}
+	// Clé révoquée depuis : le PDF le dit.
+	ks, _ := hn.st.SigningKeys(ctx, "acme-srv01")
+	_ = hn.st.RevokeSigningKey(ctx, "acme-srv01", ks[0].Fingerprint)
+	if pdf := hn.do("GET", "/buckets/acme-srv01/certificats/"+m[1]+"/pdf", nil, nil).Body.Bytes(); !bytes.Contains(pdf, []byte("a \xe9t\xe9 r\xe9voqu\xe9e")) {
+		t.Fatal("révocation absente du PDF")
+	}
+	if audit := html.UnescapeString(hn.do("GET", "/audit", nil, nil).Body.String()); !strings.Contains(audit, "PDF du certificat de PRA") {
+		t.Fatal("PDF non journalisé")
+	}
+}

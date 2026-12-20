@@ -7,6 +7,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,8 +17,10 @@ import (
 
 	"github.com/E-C-G/kura-agent/pkg/pra"
 	"github.com/E-C-G/kura-ctl/internal/certificat"
+	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
 	"github.com/E-C-G/kura-ctl/internal/poste"
+	"github.com/E-C-G/kura-ctl/internal/rapport"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
 )
@@ -286,4 +289,76 @@ func (s *Server) certAlerts(ctx context.Context, buckets []jobs.BucketSummary) [
 		}
 	}
 	return out
+}
+
+// certPDF : PDF d'un certificat importé, produit à la demande (EVO-22, lot 4) :
+// signature revérifiée avec la clé de la base, réglages du bucket au dernier relevé,
+// en-tête de l'entreprise, certificat signé joint.
+func (s *Server) certPDF(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	b, err := s.Store.Bucket(ctx, r.PathValue("name"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	c, err := s.Store.Certificate(ctx, b.Name, r.PathValue("digest"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	in, err := s.certDocInputs(ctx, b, c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d := certificat.Doc(in)
+	_ = s.Store.Audit(ctx, "PDF du certificat de PRA", b.Name, store.ResultOK,
+		fmt.Sprintf("n° %s, empreinte %s, signature %s", c.Number, c.Digest, map[bool]string{true: "valide", false: "invalide : " + in.Verify.Err}[in.Verify.OK]))
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+certificat.FileName(c)+`"`)
+	_, _ = w.Write(d.PDF(s.now()))
+}
+
+func (s *Server) certDocInputs(ctx context.Context, b store.Bucket, c store.Certificate) (certificat.DocInputs, error) {
+	in := certificat.DocInputs{Cert: c, Bucket: b, Verify: certificat.Verification{At: s.now()}}
+	if cl, err := s.Store.Client(ctx, b.ClientCode); err == nil {
+		in.ClientName = cl.Name
+	}
+	keys, err := s.Store.SigningKeys(ctx, b.Name)
+	if err != nil {
+		return in, err
+	}
+	for _, k := range keys {
+		if k.Fingerprint == c.Fingerprint {
+			in.Verify.Key = k
+		}
+	}
+	_, in.Payload, err = pra.Parse(c.Signed)
+	if err != nil {
+		in.Verify.Err = "certificat illisible dans la base"
+	} else if pub, err := pra.ParsePublicKey(in.Verify.Key.PublicKey); err != nil {
+		in.Verify.Err = "clé du poste absente de la base"
+	} else if p, err := pra.Verify(c.Signed, pub); err != nil {
+		in.Verify.Err = err.Error()
+	} else {
+		in.Payload, in.Verify.OK = p, true
+	}
+	if b.SettingsJSON != "" {
+		var st wasabi.Settings
+		if json.Unmarshal([]byte(b.SettingsJSON), &st) == nil {
+			in.Settings = &st
+		}
+	}
+	if b.DeviationsJSON != "" {
+		_ = json.Unmarshal([]byte(b.DeviationsJSON), &in.Deviations)
+	}
+	co, err := rapport.LoadCompany(ctx, s.Store)
+	if err != nil {
+		return in, err
+	}
+	in.Letterhead, in.NoBrand = co.Letterhead(fiche.FR), co.NoBrand
+	return in, nil
 }
