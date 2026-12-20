@@ -23,6 +23,8 @@ type VerifyPlan struct {
 	// Dedicated : bilan sur un check healthchecks ou un webhook propre au test
 	// (verify.report) ; sinon par notify.report.
 	Dedicated bool
+	// Certificate : chaque test planifié produit un certificat de PRA signé (EVO-22).
+	Certificate bool
 }
 
 // Scheduled indique si le poste lance le test de lui-même.
@@ -52,7 +54,7 @@ func (v VerifyPlan) Summary() string {
 func verifyPlan(cfg *config.Config) VerifyPlan {
 	s := cfg.VerifySettings()
 	return VerifyPlan{Configured: s.Configured, Every: s.Every, SampleFiles: s.SampleFiles,
-		MaxBytes: s.MaxBytes, Jobs: s.Jobs, Dedicated: s.Report != nil}
+		MaxBytes: s.MaxBytes, Jobs: s.Jobs, Dedicated: s.Report != nil, Certificate: s.Certificate}
 }
 
 // VerifyOf lit le test de restauration d'une configuration enregistrée (every de

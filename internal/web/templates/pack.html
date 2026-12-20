@@ -1,7 +1,9 @@
 {{define "content"}}{{$d := .Data}}
-<h1>{{if $d.Install}}Kit d'installation{{else}}Paquet « clé seule »{{end}} <span class="muted">· {{$d.Bucket.Name}}</span></h1>
-<p>Clé <code>{{$d.KeyID}}</code> créée pour l'utilisateur <code>{{$d.UserName}}</code>, limitée au bucket <code>{{$d.Bucket.Name}}</code>.
-{{if $d.Install}}Le paquet contient la configuration du poste, cette clé (<code>credential:{{$d.CredName}}</code>){{range $d.Others}}, <code>{{.}}</code>{{end}}.{{end}}</p>
+<h1>{{if $d.Install}}Kit d'installation{{else if $d.SigningOnly}}Paquet « clé de signature seule »{{else}}Paquet « clé seule »{{end}} <span class="muted">· {{$d.Bucket.Name}}</span></h1>
+{{if $d.SigningOnly}}<p>Nouvelle clé de signature des certificats de PRA pour le poste de <code>{{$d.Bucket.Name}}</code>. Le paquet ne contient qu'elle (secret <code>pra-signing</code>) : ni la clé Wasabi ni la configuration du poste ne changent.</p>
+{{else}}<p>Clé <code>{{$d.KeyID}}</code> créée pour l'utilisateur <code>{{$d.UserName}}</code>, limitée au bucket <code>{{$d.Bucket.Name}}</code>.
+{{if $d.Install}}Le paquet contient la configuration du poste, cette clé (<code>credential:{{$d.CredName}}</code>){{range $d.Others}}, <code>{{.}}</code>{{end}}{{if $d.SigningFP}}, la clé de signature des certificats de PRA (<code>pra-signing</code>){{end}}.{{else if $d.SigningFP}}Le paquet contient aussi une nouvelle clé de signature des certificats de PRA (<code>pra-signing</code>).{{end}}</p>{{end}}
+{{if $d.SigningFP}}<p class="hint">Empreinte de la clé de signature : <code>{{$d.SigningFP}}</code>. Elle entre en service au téléchargement du paquet ; la console ne garde que sa clé publique. Sur le poste, <code>kura-agent certificate --public-key</code> affiche la même empreinte.</p>{{end}}
 
 <section class="tiles">
   <div class="tile once"><span>Mot de passe du paquet (affiché une seule fois)</span><strong class="password">{{$d.Password}}</strong>
@@ -30,9 +32,19 @@
   <li>Installer le poste :<br>
     <code>sudo kura-agent install --package {{$d.File}}</code><br>
     <span class="hint">install demande le mot de passe, installe la CLI AWS si elle manque (signature PGP d'AWS vérifiée), crée le compte <code>kura-agent</code> (lecture seule), range les secrets dans le coffre (systemd-creds), vérifie l'accès au bucket, crée le minuteur <code>kura-sync.timer</code>, puis supprime le paquet.</span></li>
+{{else if and $d.SigningOnly $d.Linux}}
+  <li>Copier le fichier sur le poste (le mot de passe, lui, par un autre chemin).</li>
+  <li>Dans un terminal (kura-agent 0.27 ou plus récent) :<br>
+    <code>sudo kura-agent import /chemin/vers/{{$d.File}}</code><br>
+    <span class="hint">L'import range la clé de signature dans le coffre (secret <code>pra-signing</code>, à la place de l'ancienne), affiche son empreinte, puis supprime le fichier.</span></li>
+{{else if $d.SigningOnly}}
+  <li>Copier le fichier sur le poste (le mot de passe, lui, par un autre chemin).</li>
+  <li>Dans une invite de commandes <strong>en tant qu'administrateur</strong> (kura-agent 0.27 ou plus récent) :<br>
+    <code>kura-agent import C:\chemin\vers\{{$d.File}}</code><br>
+    <span class="hint">L'import range la clé de signature dans le coffre (secret <code>pra-signing</code>, à la place de l'ancienne), affiche son empreinte, puis supprime le fichier.</span></li>
 {{else if $d.Linux}}
   <li>Copier le fichier sur le poste (le mot de passe, lui, par un autre chemin).</li>
-  <li>Dans un terminal (kura-agent 0.7 ou plus récent) :<br>
+  <li>Dans un terminal ({{if $d.SigningFP}}kura-agent 0.27{{else}}kura-agent 0.7{{end}} ou plus récent) :<br>
     <code>sudo kura-agent import /chemin/vers/{{$d.File}}</code><br>
     <span class="hint">L'import essaie la clé auprès de Wasabi avant de remplacer l'ancienne (secret <code>{{$d.CredName}}</code>), puis supprime le fichier.</span></li>
 {{else if $d.Install}}
@@ -42,13 +54,14 @@
     <span class="hint">install demande le mot de passe, installe la CLI AWS si elle manque (signature Amazon vérifiée), range les secrets dans le coffre, vérifie l'accès au bucket, crée la tâche planifiée et l'icône, puis supprime le paquet.</span></li>
 {{else}}
   <li>Copier le fichier sur le poste (le mot de passe, lui, par un autre chemin).</li>
-  <li>Dans une invite de commandes <strong>en tant qu'administrateur</strong> (kura-agent 0.5 ou plus récent) :<br>
+  <li>Dans une invite de commandes <strong>en tant qu'administrateur</strong> ({{if $d.SigningFP}}kura-agent 0.27{{else}}kura-agent 0.5{{end}} ou plus récent) :<br>
     <code>kura-agent import C:\chemin\vers\{{$d.File}}</code><br>
     <span class="hint">L'import essaie la clé auprès de Wasabi avant de remplacer l'ancienne (secret <code>{{$d.CredName}}</code>), puis supprime le fichier.</span></li>
 {{end}}
-  {{if $d.Linux}}<li>Lancer une sauvegarde (<code>sudo systemctl start --no-block kura-sync.service</code>, suivie par <code>journalctl -u kura-sync.service -f</code>) ou attendre la suivante, et vérifier qu'elle réussit.</li>
+  {{if $d.SigningOnly}}<li>Lancer un test de restauration avec certificat (<code>{{if $d.Linux}}sudo {{end}}kura-agent verify --certificate</code>) ou attendre le prochain test planifié avec <code>verify.certificate: true</code>.</li>
+  {{else}}{{if $d.Linux}}<li>Lancer une sauvegarde (<code>sudo systemctl start --no-block kura-sync.service</code>, suivie par <code>journalctl -u kura-sync.service -f</code>) ou attendre la suivante, et vérifier qu'elle réussit.</li>
   {{else}}<li>Attendre la sauvegarde suivante (ou « Sauvegarder maintenant » depuis l'icône) et vérifier qu'elle réussit.</li>{{end}}
-  <li>Revenir sur la page du bucket et cliquer sur <strong>Confirmer l'installation</strong> : la console désactive alors les anciennes clés qu'elle a créées.</li>
+  <li>Revenir sur la page du bucket et cliquer sur <strong>Confirmer l'installation</strong> : la console désactive alors les anciennes clés qu'elle a créées.</li>{{end}}
 </ol>
-<p class="hint">Paquet perdu ou mot de passe oublié : désactiver cette clé sur la page du bucket et en créer une nouvelle.</p>
+<p class="hint">{{if $d.SigningOnly}}Paquet perdu ou mot de passe oublié : révoquer cette clé de signature sur la page du bucket et en créer une nouvelle.{{else}}Paquet perdu ou mot de passe oublié : désactiver cette clé sur la page du bucket et en créer une nouvelle.{{end}}</p>
 {{end}}

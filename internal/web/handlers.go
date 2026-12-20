@@ -467,6 +467,7 @@ type bucketData struct {
 	Recent   []store.Usage
 	Pricing  jobs.Pricing
 	Keys     keysView
+	Signing  signingView // clés de signature des certificats de PRA (EVO-22)
 	PosteCfg posteView
 	Fiche    ficheView
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
@@ -505,6 +506,7 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Pricing = s.pricing(ctx)
 	d.Keys = s.keysFor(ctx, s.current(), d.Bucket)
+	d.Signing = s.signingFor(ctx, d.Bucket, d.Keys.Once)
 	d.PosteCfg = s.posteFor(ctx, d.Bucket)
 	d.Missing = missingAtWasabi(d.Bucket)
 	d.Fiche = s.ficheFor(ctx, d.Bucket)

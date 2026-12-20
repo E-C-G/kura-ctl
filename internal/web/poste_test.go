@@ -208,10 +208,21 @@ func TestInstallPackageAndKit(t *testing.T) {
 		t.Fatalf("LISEZMOI :\n%s", readme)
 	}
 	c, err := pack.Open(packData, pm[1])
-	if err != nil || c.Kind != pack.KindInstall || c.Config != text || len(c.Credentials) != 2 ||
+	if err != nil || c.Kind != pack.KindInstall || c.Config != text || len(c.Credentials) != 3 ||
 		c.Credentials[0].Name != "wasabi" || c.Credentials[0].SecretAccessKey == "" ||
-		c.Credentials[1].Name != "hc-url" || c.Credentials[1].Value != "https://hc-ping.example/uuid-poste" {
+		c.Credentials[1].Name != "hc-url" || c.Credentials[1].Value != "https://hc-ping.example/uuid-poste" ||
+		c.Credentials[2].Name != pack.SigningCredential || c.Credentials[2].Kind != pack.CredentialEd25519 {
 		t.Fatalf("paquet : %+v %v", c, err)
+	}
+	// Clé de signature des certificats de PRA (EVO-22) : en service au téléchargement
+	// du kit, la console n'en garde que la clé publique.
+	fp := signingFingerprint(t, c.Credentials[2].Value)
+	if sk, _ := hn.st.SigningKeys(ctx, "acme-srv01"); len(sk) != 1 || sk[0].Fingerprint != fp || sk[0].Status != store.SigningActive ||
+		sk[0].Origin != store.SigningFromInstall || sk[0].AccessKeyID != c.Credentials[0].AccessKeyID || strings.Contains(sk[0].PublicKey, c.Credentials[2].Value) {
+		t.Fatalf("clé de signature : %+v", sk)
+	}
+	if !strings.Contains(readme, fp) {
+		t.Fatalf("empreinte absente du LISEZMOI :\n%s", readme)
 	}
 	// Une seule fois : ni second kit, ni .kura seul.
 	if rec := hn.do("GET", km[1], nil, nil); rec.Code != http.StatusGone {
@@ -232,6 +243,10 @@ func TestInstallPackageAndKit(t *testing.T) {
 	}
 	if rec := hn.do("GET", km[1], nil, nil); rec.Code != http.StatusGone {
 		t.Fatalf("kit après le .kura : %d", rec.Code)
+	}
+	// Nouveau paquet téléchargé : sa clé de signature remplace la précédente.
+	if sk, _ := hn.st.SigningKeys(ctx, "acme-srv01"); len(sk) != 2 || sk[0].Status != store.SigningActive || sk[1].Status != store.SigningReplaced || sk[1].Fingerprint != fp {
+		t.Fatalf("remplacement : %+v", sk)
 	}
 
 	// Configuration devenue invalide (règles plus strictes) : plus de paquet d'installation.

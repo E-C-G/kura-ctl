@@ -232,6 +232,23 @@ var migrations = []string{
 		read_at     TEXT NOT NULL,
 		PRIMARY KEY (bucket, day)
 	);`,
+	// 13 : clés de signature des certificats de PRA (EVO-22, lot 2). Clés publiques
+	// seulement : la clé privée ne vit que dans le paquet .kura et dans le coffre du
+	// poste. status : en_attente (paquet pas encore téléchargé), active, remplacee
+	// (gardée pour vérifier les certificats signés avant replaced_at), revoquee.
+	`CREATE TABLE poste_signing_keys (
+		fingerprint   TEXT PRIMARY KEY,
+		bucket        TEXT NOT NULL REFERENCES buckets(name),
+		public_key    TEXT NOT NULL,
+		origin        TEXT NOT NULL,
+		access_key_id TEXT NOT NULL DEFAULT '',
+		status        TEXT NOT NULL,
+		created_at    TEXT NOT NULL,
+		activated_at  TEXT,
+		replaced_at   TEXT,
+		revoked_at    TEXT
+	);
+	CREATE INDEX poste_signing_keys_bucket ON poste_signing_keys(bucket);`,
 }
 
 func (s *Store) migrate() error {
