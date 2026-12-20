@@ -351,7 +351,9 @@ func CheckFor(text string, b store.Bucket, p store.Platform) (Checked, error) {
 			}
 		}
 	}
-	c := Checked{Config: cfg, KeyName: keyName, Warnings: append(cfg.Warnings(), dockerWarnings(cfg)...), Roles: roleHelps(cfg),
+	warnings := append(cfg.Warnings(), dockerWarnings(cfg)...)
+	warnings = append(warnings, lockedWarnings(cfg)...)
+	c := Checked{Config: cfg, KeyName: keyName, Warnings: warnings, Roles: roleHelps(cfg),
 		Encryptions: encryptions(cfg), Dockers: dockers(cfg), Verify: verifyPlan(cfg)}
 	for _, ref := range cfg.CredentialRefs() {
 		if !pack.CredentialName.MatchString(ref.Name) {
@@ -455,4 +457,22 @@ func ReportType(text string, p store.Platform) (typ string, ok bool) {
 		return "", true
 	}
 	return cfg.Notify.Report.Type, true
+}
+
+// lockedWarnings : jobs avec locked_files. La tolérance évite les fausses alertes, elle
+// ne sauvegarde pas les fichiers ouverts : la copie d'un logiciel resté ouvert peut
+// mélanger des dates, et un fichier toujours ouvert ne part jamais.
+func lockedWarnings(cfg *config.Config) []string {
+	var ids []string
+	for _, j := range cfg.Jobs {
+		if j.LockedFiles != nil {
+			ids = append(ids, j.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s : fichiers verrouillés tolérés (locked_files) ; ils ne partent que les nuits où le logiciel "+
+		"qui les tient est fermé : prévoir sa fermeture (pre_tasks, sessions TSE fermées la nuit) et vérifier une restauration",
+		strings.Join(ids, ", "))}
 }
