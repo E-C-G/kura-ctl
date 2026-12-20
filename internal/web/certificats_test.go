@@ -29,8 +29,11 @@ func posteSigningKey(t *testing.T, hn *harness, since time.Time) ed25519.Private
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	hn.st.SetClock(func() time.Time { return since })
-	defer hn.st.SetClock(hn.now)
+	// Horloge commune reculée le temps de l'enregistrement (sans requête entre-temps),
+	// sous son verrou : les tâches de fond de la console la lisent aussi.
+	back := hn.now().Sub(since)
+	hn.advance(-back)
+	defer hn.advance(back)
 	fp := pra.Fingerprint(pub)
 	if err := hn.st.AddSigningKey(ctx, store.SigningKey{Fingerprint: fp, Bucket: "acme-srv01", PublicKey: pra.PublicKeyText(pub), Origin: store.SigningFromSigning}); err != nil {
 		t.Fatal(err)
