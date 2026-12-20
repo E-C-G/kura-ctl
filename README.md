@@ -9,7 +9,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | --- | --- | --- |
 | 1 « Observer » | usage, coûts, audit des réglages, journal ; aucune écriture chez Wasabi | **fait** |
 | 2 « Sécuriser l'existant » | clé `kura-ctl-admin`, stratégie de bucket, cycle de vie, rétention, clé de poste et paquet `.kura` | **fait** |
-| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.23), rotation guidée | **fait** |
+| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.26), rotation guidée | **fait** |
 | 4 « Créer proprement » | bucket neuf depuis le modèle, avec Object Lock | **fait** |
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
@@ -17,6 +17,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
+| EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -424,6 +425,8 @@ l'agent (`pkg/config`), plus les règles de la console :
 - sources en chemins complets du système du poste (`D:/Donnees`, `${PROFILE:alice}/Documents`,
   `\\nas\partage` ; `/home/alice/Documents` sous Linux, où `${PROFILE:alice}` vaut `/home/alice`) ;
 - sous Linux, ni `pre_tasks`, ni `post_tasks`, ni `tray` (pas d'icône) ;
+- test de restauration (`verify`, ci-dessous) : URL de ping et jeton de `verify.report` en
+  `credential:<nom>`, comme ceux de `notify.report` ;
 - préparations (`tools`, `prepare`, `encryption`, voir ci-dessous) : outils et sources en chemins
   complets du système du poste ;
 - l'existence des sources, des comptes et des outils, leurs droits et les clés gpg ne sont
@@ -455,6 +458,20 @@ pour chaque préparation `docker_volume`, ses volumes, l'arrêt attendu (contene
 volume recréé, `tar --numeric-owner`). Le socket Docker se joint sans secret : rien de plus à
 saisir à la création du paquet.
 
+**Test de restauration.** Le modèle de départ porte la section `verify` de kura-agent (0.26) :
+après une sauvegarde planifiée réussie, le poste relit tous les 7 jours (`every`, de `1d` à `90d`,
+ou `off` pour la commande manuelle seule) un échantillon depuis le bucket, 20 fichiers par job
+plus le plus récent (`sample_files`) et 5 GB au plus (`max_bytes`), et le contrôle : tailles,
+sommes, source, résultats des préparations (format et contrôles dans le README de kura-agent).
+Rien n'est écrit dans le bucket, la clé du poste suffit. La page du poste dit si le test est
+planifié, tous les combien, ce qu'il relit et par quel bilan : un check healthchecks dédié
+(`verify.report`, période réglée sur `every`) est conseillé, son URL de ping se saisit à la
+création du paquet ; sans lui, le test ne fait qu'un signal sur le check de la sauvegarde, qui
+n'alerte pas s'il cesse. Un job chiffré n'est contrôlé qu'en structure (avertissement à
+l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. La console lit la
+fréquence de chaque poste (`poste.VerifyOf`) mais ne lit pas encore le résultat des tests
+(certificat de PRA, EVO-22, et rapport mensuel, EVO-13 lot 3).
+
 **Clés du chiffrement.** Le client fournit ses clés publiques et garde seul les clés privées :
 ni le poste, ni la console, ni l'éditeur n'en détiennent, et l'éditeur ne peut pas déchiffrer
 les sauvegardes chiffrées. La copie hors ligne (ou une seconde clé déclarée) est à la charge du
@@ -484,7 +501,7 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.23, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.26, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
 kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
@@ -555,7 +572,7 @@ poste la signale « à appliquer » (et la page du bucket « à appliquer sur le
   Linux) : `kura-agent config apply config.yaml --expect-sha256 <empreinte du poste>`. Si la
   configuration a encore changé sur le poste depuis, `config apply` refuse et n'écrase rien :
   l'importer à nouveau. L'empreinte aux fins de ligne près demande kura-agent 0.21 ou plus
-  récent (le kit livre la série 0.23) ; une 0.20
+  récent (le kit livre la série 0.26) ; une 0.20
   refuse (« configuration modifiée ») : appliquer sans `--expect-sha256` après avoir comparé, ou
   par l'éditeur de l'icône ;
 - *Appliquée sur le poste* (nom du bucket à retaper) pour le noter ; ou réimporter la
