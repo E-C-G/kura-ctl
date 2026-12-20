@@ -58,6 +58,12 @@ docker run --rm -v {{$v}}:/v -v /root/restauration:/b:ro alpine \
   tar -xzpf /b/{{$v}}.tar.gz --numeric-owner -C /v
 docker compose start</pre>{{end}}
 {{end}}{{end}}
+{{if and (not $d.Err) (not $d.Template)}}{{with $d.Checked.Verify}}
+<h2>Test de restauration</h2>
+{{if .Scheduled}}<p class="hint"><span class="badge ok">{{.EveryLabel}}</span> Après une sauvegarde planifiée réussie, le poste relit un échantillon depuis le bucket et le contrôle (tailles, sommes, source, résultats des préparations) : {{.Summary}}. Rien n'est écrit dans le bucket.</p>
+<p class="hint">Bilan : {{if .Dedicated}}check ou webhook propre au test (<code>verify.report</code>){{else}}par <code>notify.report</code> : simple signal sur le check de la sauvegarde, qui n'alerte pas si le test cesse ; un check dédié (<code>verify.report</code>, période réglée sur <code>every</code>) est recommandé{{end}}.</p>
+{{else}}<p class="hint"><span class="badge sev-moyenne">non planifié</span> {{if .Configured}}<code>every: off</code>{{else}}Pas de section <code>verify</code>{{end}} : aucun test automatique ; <code>kura-agent verify</code> reste possible à la main sur le poste.</p>{{end}}
+{{end}}{{end}}
 <h2>Règles de la console</h2>
 <ul class="notes">
   <li><code>profile.bucket</code>, <code>endpoint</code> et <code>region</code> : ceux de ce bucket.</li>
@@ -69,6 +75,7 @@ docker compose start</pre>{{end}}
   <li>Le texte est conservé tel que saisi, commentaires compris : n'y écrire aucun secret, même en commentaire. Un seul document YAML (rien après <code>---</code>).</li>
   <li>Préparations (<code>prepare</code>, <code>tools</code>, <code>encryption</code>) : outils et sources en chemins complets du système du poste ; sous Windows, 7-Zip seulement pour <code>zip</code> ; SQL Server sous Windows seulement ; mot de passe d'une base en <code>credential:&lt;nom&gt;</code>, saisi à la création du paquet ; un job envoie <code>${STAGING:&lt;id&gt;}</code>, jamais le clair d'une préparation chiffrée.</li>
   <li>Volumes Docker (<code>docker_volume</code>) : postes Linux seulement ; le gel (<code>pause: true</code>, défaut) donne au service le groupe <code>docker</code>, l'équivalent des droits root ; <code>pause: false</code> se passe de Docker mais la copie n'est pas figée.</li>
+  <li>Test de restauration (<code>verify</code>) : <code>every</code> de <code>1d</code> à <code>90d</code>, ou <code>off</code> ; URL de ping de <code>verify.report</code> en <code>credential:&lt;nom&gt;</code>, comme celle de <code>notify.report</code>. Un job chiffré n'est contrôlé qu'en structure : ni le poste ni la console ne détiennent la clé privée.</li>
   <li>Clés publiques seulement : une clé privée gpg ou une identité age (<code>AGE-SECRET-KEY-…</code>) est refusée.</li>
   <li>Les sources, les comptes (<code>${PROFILE:…}</code>, <code>tray</code>), les outils (présence, version, droits) et les clés gpg sont vérifiés sur le poste, par <code>kura-agent install</code> et <code>validate</code>.</li>
 </ul>

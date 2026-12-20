@@ -100,15 +100,36 @@ notify:
   report:
     type: healthchecks
     url: credential:hc-url       # URL de ping, saisie à la création du paquet
+    # include_machine: false     # retire du bilan les rubriques machine et disks
+  # Avertissement dans le bilan quand un volume utilisé passe sous les deux seuils
+  # (0 : seuil désactivé ; unités MB, GB, TB).
+  # disk_free_warning:
+  #   percent: 10
+  #   min: 5GB
 
 # Proxy vers GitHub pour la recherche des nouvelles versions de l'agent (self-update),
 # si le réseau du poste en impose un ; sans identifiants.
 # update:
 #   proxy: http://proxy.example.com:3128
 
+# Test de restauration (kura-agent verify) : après une sauvegarde planifiée réussie,
+# quand le dernier test date de plus de every, un échantillon est relu depuis le bucket
+# et contrôlé ; rien n'est écrit dans le bucket. Check healthchecks dédié recommandé
+# (période réglée sur every) ; sans verify.report, un simple signal /log sur le check
+# de la sauvegarde, qui n'alerte pas.
+verify:
+  every: 7d                      # de 1d à 90d ; off : commande manuelle seule
+  sample_files: 20               # fichiers tirés au hasard par job (plus le plus récent)
+  max_bytes: 5GB                 # plafond téléchargé par test
+  # jobs: [data]                 # absent : tous les jobs
+  # report:
+  #   type: healthchecks
+  #   url: credential:hc-verify  # URL de ping du check dédié, saisie à la création du paquet
+
 logging:
   level: info
   retention_days: 90
+  history_days: 365              # lignes de history.jsonl (kura-agent history), au moins retention_days
 `
 
 const linuxTemplate = `# Configuration du poste %[1]s (bucket %[2]s, Ubuntu 24.04 ou Debian 12), préparée dans kura-ctl.
@@ -177,15 +198,36 @@ notify:
   report:
     type: healthchecks
     url: credential:hc-url       # URL de ping, saisie à la création du paquet
+    # include_machine: false     # retire du bilan les rubriques machine et disks
+  # Avertissement dans le bilan quand un volume utilisé passe sous les deux seuils
+  # (0 : seuil désactivé ; unités MB, GB, TB).
+  # disk_free_warning:
+  #   percent: 10
+  #   min: 5GB
 
 # Proxy vers GitHub pour la recherche des nouvelles versions de l'agent (self-update),
 # si le réseau du poste en impose un ; sans identifiants.
 # update:
 #   proxy: http://proxy.example.com:3128
 
+# Test de restauration (kura-agent verify) : après une sauvegarde planifiée réussie,
+# quand le dernier test date de plus de every, un échantillon est relu depuis le bucket
+# et contrôlé ; rien n'est écrit dans le bucket. Check healthchecks dédié recommandé
+# (période réglée sur every) ; sans verify.report, un simple signal /log sur le check
+# de la sauvegarde, qui n'alerte pas.
+verify:
+  every: 7d                      # de 1d à 90d ; off : commande manuelle seule
+  sample_files: 20               # fichiers tirés au hasard par job (plus le plus récent)
+  max_bytes: 5GB                 # plafond téléchargé par test
+  # jobs: [documents]            # absent : tous les jobs
+  # report:
+  #   type: healthchecks
+  #   url: credential:hc-verify  # URL de ping du check dédié, saisie à la création du paquet
+
 logging:
   level: info
   retention_days: 90
+  history_days: 365              # lignes de history.jsonl (kura-agent history), au moins retention_days
 `
 
 func regionOrDefault(r string) string {
@@ -217,6 +259,8 @@ type Checked struct {
 	Encryptions []Encryption
 	// Dockers : volumes de chaque préparation docker_volume, arrêt attendu, rechargement.
 	Dockers []Docker
+	// Verify : test de restauration (section verify).
+	Verify VerifyPlan
 }
 
 // fakeEnv : la console ne connaît pas la machine du poste. Les comptes sont supposés
@@ -282,21 +326,33 @@ func CheckFor(text string, b store.Bucket, p store.Platform) (Checked, error) {
 	if w := cfg.Notify.Webhook; w != nil && (w.URL != "" || w.Token != "") {
 		add("notify.webhook : ancienne forme, utiliser notify.report")
 	}
-	if r := cfg.Notify.Report; r != nil {
+	type namedReport struct {
+		field string
+		r     *config.Report
+	}
+	reports := []namedReport{{"notify.report", cfg.Notify.Report}}
+	if cfg.Verify != nil {
+		reports = append(reports, namedReport{"verify.report", cfg.Verify.Report})
+	}
+	for _, rep := range reports {
+		r := rep.r
+		if r == nil {
+			continue
+		}
 		if r.URL != "" && !strings.HasPrefix(r.URL, config.CredentialPrefix) {
-			add("notify.report.url : en clair, elle suffit à envoyer un faux bilan ; utiliser credential:<nom> (valeur saisie à la création du paquet)")
+			add("%s.url : en clair, elle suffit à envoyer un faux bilan ; utiliser credential:<nom> (valeur saisie à la création du paquet)", rep.field)
 		}
 		if r.Token != "" && !strings.HasPrefix(r.Token, config.CredentialPrefix) {
-			add("notify.report.token : en clair ; utiliser credential:<nom>")
+			add("%s.token : en clair ; utiliser credential:<nom>", rep.field)
 		}
-		for field, v := range map[string]string{"notify.report.url": r.URL, "notify.report.token": r.Token} {
-			if isRef && v == config.CredentialPrefix+keyName {
-				add("%s : credential:%s désigne déjà la clé du poste", field, keyName)
+		for _, f := range []struct{ name, v string }{{"url", r.URL}, {"token", r.Token}} {
+			if isRef && f.v == config.CredentialPrefix+keyName {
+				add("%s.%s : credential:%s désigne déjà la clé du poste", rep.field, f.name, keyName)
 			}
 		}
 	}
 	c := Checked{Config: cfg, KeyName: keyName, Warnings: append(cfg.Warnings(), dockerWarnings(cfg)...), Roles: roleHelps(cfg),
-		Encryptions: encryptions(cfg), Dockers: dockers(cfg)}
+		Encryptions: encryptions(cfg), Dockers: dockers(cfg), Verify: verifyPlan(cfg)}
 	for _, ref := range cfg.CredentialRefs() {
 		if !pack.CredentialName.MatchString(ref.Name) {
 			add("%s : nom de secret %q invalide (minuscules, chiffres et '-', 40 caractères au plus)", ref.Field, ref.Name)

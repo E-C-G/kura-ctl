@@ -460,3 +460,46 @@ jobs:
 		t.Fatal("docker_volume accepté pour Windows")
 	}
 }
+
+// Test de restauration (EVO-04) : la page du poste dit tous les combien le poste se
+// teste et par quel bilan ; every: off le montre non planifié.
+func TestPosteVerify(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	b, _ := hn.st.Bucket(context.Background(), "acme-srv01")
+	text := poste.Template(b)
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste", url.Values{"csrf": {tok}, "yaml": {text}}, nil), "/buckets/acme-srv01")
+	page := html.UnescapeString(hn.do("GET", "/buckets/acme-srv01/poste", nil, nil).Body.String())
+	for _, want := range []string{"Test de restauration</h2>", "tous les 7 jours", "20 fichier(s) par job", "un check dédié (verify.report"} {
+		if !strings.Contains(stripTags(page), stripTags(want)) {
+			t.Errorf("page du poste sans %q", want)
+		}
+	}
+	off := strings.Replace(text, "every: 7d ", "every: off", 1)
+	expectRedirect(t, hn.do("POST", "/buckets/acme-srv01/poste", url.Values{"csrf": {tok}, "yaml": {off}}, nil), "/buckets/acme-srv01")
+	page = stripTags(html.UnescapeString(hn.do("GET", "/buckets/acme-srv01/poste", nil, nil).Body.String()))
+	if !strings.Contains(page, "every: off : aucun test automatique") {
+		t.Error("every: off non signalé")
+	}
+	// URL de ping du test en clair : refusée comme celle de la sauvegarde.
+	plain := strings.Replace(text, "  # report:\n  #   type: healthchecks\n  #   url: credential:hc-verify", "  report:\n    type: healthchecks\n    url: https://hc-ping.com/x", 1)
+	if rec := hn.do("POST", "/buckets/acme-srv01/poste", url.Values{"csrf": {tok}, "yaml": {plain}}, nil); !strings.Contains(rec.Body.String(), "verify.report.url : en clair") {
+		t.Fatal("verify.report.url en clair accepté")
+	}
+}
+
+// stripTags retire les balises d'une page, pour y chercher une phrase entière.
+func stripTags(s string) string {
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		switch {
+		case r == '<':
+			in = true
+		case r == '>':
+			in = false
+		case !in:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
