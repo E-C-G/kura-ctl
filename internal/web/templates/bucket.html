@@ -1,7 +1,7 @@
 {{define "content"}}{{$d := .Data}}{{$cur := $d.Pricing.Currency}}
 <div class="head">
   <h1>{{$d.Name}} <span class="muted">· {{$d.ClientCode}}{{with $d.Poste}} · {{.}}{{end}} · {{$d.Region}}</span></h1>
-  <form method="post" action="/buckets/{{$d.Name}}/audit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Relever les réglages</button></form>
+  <form method="post" action="/buckets/{{$d.Name}}/audit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Relever les réglages</button></form>
 </div>
 
 {{with $d.GrowthAlerts}}<section class="alerts"><ul>{{range .}}<li class="{{sevclass .Severity}}"><span class="badge {{sevclass .Severity}}">{{.Severity}}</span> {{.Message}}</li>{{end}}</ul></section>{{end}}

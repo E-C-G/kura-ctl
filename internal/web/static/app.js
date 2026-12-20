@@ -1,9 +1,27 @@
 // Graphiques d'usage : chaque <canvas class="chart" data-usage="URL"> reçoit une courbe.
 // data-stack="bucket" : une série empilée par bucket (vue d'ensemble) ; sinon les trois
-// grandeurs d'un bucket. Aucun script en ligne (CSP script-src 'self').
+// grandeurs d'un bucket. Aucun script en ligne (CSP script-src 'self'). Les couleurs sont
+// les variables de app.css (--c1 à --c7, --muted, --line) : elles suivent le thème sombre.
 (function () {
   "use strict";
-  var palette = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#4b5563"];
+  var MIN_DAYS = 7; // en dessous, pas de courbe : un cadre presque vide n'apprend rien
+
+  function theme() {
+    var cs = getComputedStyle(document.documentElement);
+    var v = function (n) { return cs.getPropertyValue(n).trim(); };
+    var series = [];
+    for (var i = 1; i <= 7; i++) series.push(v("--c" + i));
+    return { series: series, text: v("--muted"), grid: v("--line") };
+  }
+  // alpha ajoute une transparence à une couleur #rrggbb lue dans les variables.
+  function alpha(c, a) { return /^#[0-9a-f]{6}$/i.test(c) ? c + a : c; }
+
+  function empty(canvas, text) {
+    var p = document.createElement("p");
+    p.className = "muted chart-empty";
+    p.textContent = text;
+    canvas.replaceWith(p);
+  }
 
   function draw(canvas) {
     if (canvas.dataset.drawn || typeof Chart === "undefined") return;
@@ -11,27 +29,26 @@
     fetch(canvas.dataset.usage, { credentials: "same-origin" })
       .then(function (r) { return r.json(); })
       .then(function (rows) {
-        if (!rows.length) {
-          var p = document.createElement("p");
-          p.className = "muted";
-          p.textContent = "Pas encore de statistique.";
-          canvas.replaceWith(p);
-          return;
-        }
+        if (!rows.length) { empty(canvas, "Pas encore de statistique."); return; }
         var days = [], seen = {};
         rows.forEach(function (r) { if (!seen[r.day]) { seen[r.day] = 1; days.push(r.day); } });
+        if (days.length < MIN_DAYS) {
+          empty(canvas, "Pas encore assez de jours pour une courbe (" + days.length + " jour" + (days.length > 1 ? "s" : "") + " relevé" + (days.length > 1 ? "s" : "") + ").");
+          return;
+        }
+        var t = theme(), palette = t.series;
         var datasets;
         if (canvas.dataset.stack === "bucket") {
           var by = {};
           rows.forEach(function (r) { (by[r.bucket] = by[r.bucket] || {})[r.day] = r.padded_gb + r.deleted_gb; });
           datasets = Object.keys(by).sort().map(function (b, i) {
             return { label: b, data: days.map(function (d) { return by[b][d] || 0; }), fill: true,
-              borderColor: palette[i % palette.length], backgroundColor: palette[i % palette.length] + "33", pointRadius: 0, tension: 0.2 };
+              borderColor: palette[i % palette.length], backgroundColor: alpha(palette[i % palette.length], "33"), pointRadius: 0, tension: 0.2 };
           });
         } else {
           var pick = function (k) { return rows.map(function (r) { return r[k]; }); };
           datasets = [
-            { label: "Facturé (Go)", data: pick("padded_gb"), borderColor: palette[0], backgroundColor: palette[0] + "22", fill: true, pointRadius: 0, tension: 0.2 },
+            { label: "Facturé (Go)", data: pick("padded_gb"), borderColor: palette[0], backgroundColor: alpha(palette[0], "22"), fill: true, pointRadius: 0, tension: 0.2 },
             { label: "Données (Go)", data: pick("raw_gb"), borderColor: palette[1], pointRadius: 0, tension: 0.2 },
             { label: "Supprimé encore facturé (Go)", data: pick("deleted_gb"), borderColor: palette[2], pointRadius: 0, tension: 0.2 }
           ];
@@ -41,9 +58,10 @@
           data: { labels: days, datasets: datasets },
           options: {
             responsive: true, animation: false, interaction: { mode: "index", intersect: false },
-            scales: { y: { stacked: canvas.dataset.stack === "bucket", beginAtZero: true, title: { display: true, text: "Go" } },
-                      x: { ticks: { maxTicksLimit: 12 } } },
-            plugins: { legend: { position: "bottom" } }
+            scales: { y: { stacked: canvas.dataset.stack === "bucket", beginAtZero: true, title: { display: true, text: "Go", color: t.text },
+                           ticks: { color: t.text }, grid: { color: t.grid } },
+                      x: { ticks: { maxTicksLimit: 12, color: t.text }, grid: { color: t.grid } } },
+            plugins: { legend: { position: "bottom", labels: { color: t.text } } }
           }
         });
       })

@@ -79,6 +79,7 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 - **Français partout** : interface, messages d'erreur, commentaires, README, messages de commit et de PR. Messages d'interface courts et concrets, qui disent ce qui n'a pas été fait et quoi faire.
 - Préfixes de commit : `deps:` pour les dépendances, `ci:` pour les workflows (comme Dependabot) ; sinon un titre qui décrit la fonction. Un changement par PR, fusionnée sur `main`.
 - Le README avance avec le code : tableau des lots, comportement, stratégies IAM, limites connues.
+- Interface (EVO-35) : couleurs seulement dans les variables des blocs `:root` de `app.css` (thème clair, sombre, impression ; `TestCSSColorsOnlyInRoot`), composants communs (`badge`/`pill`, `flash`/`notice`, `write`, boutons) plutôt qu'un style par page ; l'orangé (`--write`, `btn-write`) est réservé aux écritures chez Wasabi.
 - Un composant tiers embarqué (fichier dans `internal/web/static`) va dans `THIRD_PARTY_NOTICES.md` avec sa licence.
 - La ligne `toolchain` de `go.mod` suit les correctifs de sécurité de Go ; la version de `govulncheck` est épinglée dans `ci.yml` et `release.yml`, à monter ensemble.
 

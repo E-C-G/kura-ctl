@@ -19,6 +19,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
+| EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **lot 1** (socle) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
@@ -915,6 +916,37 @@ La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients et prix
 réglages relevés, historique d'usage, adresse de l'API healthchecks, `unique_key` et dernier
 état du check de chaque poste, en-tête et logo des rapports, empreintes des rapports
 produits, journal d'audit.
+
+## Interface
+
+La console suit un seul jeu de couleurs et de composants (EVO-35), défini en tête de
+`internal/web/static/app.css` : variables pour le thème clair, le thème sombre (automatique,
+selon le système) et l'impression ; aucune couleur ailleurs dans la feuille (test
+`TestCSSColorsOnlyInRoot`). Les courbes lisent ces mêmes variables.
+
+- **Barre latérale** : Vue d'ensemble, Buckets, Rapports, puis Journal et Réglages ; en
+  bas, « Verrouiller » et la version. Sous 900 px de large, elle devient une barre du haut.
+- **Fil d'Ariane** en tête des pages d'un bucket (configuration du poste, correction,
+  retrait, paquet, fiche) et d'un client.
+- **Première ouverture et déverrouillage** : page centrée avec le logotype, sans menu ; le
+  rappel « écoute sur 127.0.0.1 uniquement · aucune écriture chez Wasabi sans aperçu ni
+  confirmation » n'est plus répété sur chaque page.
+- **États** : pastille d'un mot avec un point (`ok`, `haute`, `moyenne`, `info`…), jamais la
+  couleur seule. **Notices** en tête de page avec un bord gauche coloré.
+- **Boutons** : principal (bleu) pour lire ou préparer, secondaire (contour) pour les
+  relectures comme « Actualiser » ou « Relever les réglages », rouge pour désactiver ou
+  supprimer ; l'orangé est réservé aux écritures chez Wasabi (encadré d'écriture, lot 3).
+- **Courbes** : moins de 7 jours relevés, la page le dit au lieu d'afficher un cadre vide.
+- **Logotype** : un kura (entrepôt) en trois traits, `static/kura.svg` et
+  `static/favicon.svg` ; dessin de travail, à remplacer dans ces deux fichiers.
+
+| Vue d'ensemble | Page d'un bucket |
+| --- | --- |
+| ![Vue d'ensemble](docs/captures/vue-ensemble.png) | ![Page d'un bucket](docs/captures/bucket.png) |
+| **Thème sombre** | **Déverrouillage** |
+| ![Thème sombre](docs/captures/vue-ensemble-sombre.png) | ![Déverrouillage](docs/captures/deverrouillage.png) |
+
+Captures de l'essai dans le navigateur (compte Wasabi factice), à refaire à chaque lot.
 
 ## Développement
 

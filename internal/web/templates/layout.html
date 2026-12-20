@@ -5,33 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"historyCacheSize":0}'>
 <title>{{.Title}} – Kura</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/chart.umd.min.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body hx-boost="true"{{if .CSRF}} hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'{{end}}>
-<header class="top">
-  <a class="brand" href="/">Kura <span>console</span></a>
-  {{if .CSRF}}
-  <nav>
-    <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>Vue d'ensemble</a>
-    <a href="/buckets" {{if eq .Nav "buckets"}}class="on"{{end}}>Buckets</a>
-    <a href="/rapports" {{if eq .Nav "reports"}}class="on"{{end}}>Rapports</a>
-    <a href="/audit" {{if eq .Nav "audit"}}class="on"{{end}}>Journal</a>
-    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Réglages</a>
+<div class="shell {{if .CSRF}}app{{else}}solo{{end}}">
+{{if .CSRF}}<aside class="side">
+  <a class="brand" href="/">{{template "logo"}}<span>Kura<small>console</small></span></a>
+  <nav aria-label="Navigation principale">
+    <a href="/" {{if eq .Nav "overview"}}class="on" aria-current="page"{{end}}>Vue d'ensemble</a>
+    <a href="/buckets" {{if eq .Nav "buckets"}}class="on" aria-current="page"{{end}}>Buckets</a>
+    <a href="/rapports" {{if eq .Nav "reports"}}class="on" aria-current="page"{{end}}>Rapports</a>
+    <div class="sep" role="separator"></div>
+    <a href="/audit" {{if eq .Nav "audit"}}class="on" aria-current="page"{{end}}>Journal</a>
+    <a href="/settings" {{if eq .Nav "settings"}}class="on" aria-current="page"{{end}}>Réglages</a>
   </nav>
-  <form method="post" action="/lock" class="lock"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Verrouiller</button></form>
-  {{end}}
-</header>
+  <div class="side-foot">
+    <form method="post" action="/lock" class="lock"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Verrouiller</button></form>
+    <p title="La console n'écoute que sur ce poste et n'écrit rien chez Wasabi sans aperçu ni confirmation.">kura-ctl {{.Version}} · 127.0.0.1</p>
+  </div>
+</aside>{{end}}
+<div class="page">
+{{with .Crumbs}}<nav class="crumbs" aria-label="Fil d'Ariane"><ol>{{range .}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span aria-current="page">{{.Label}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
+{{if not .CSRF}}<div class="solo-brand"><span class="brand">{{template "logo"}}<span>Kura<small>console</small></span></span></div>{{end}}
 <main>
   {{if .Error}}<p class="flash error">{{.Error}}</p>{{end}}
   {{if .Notice}}<p class="flash ok">{{.Notice}}</p>{{end}}
   {{template "content" .}}
 </main>
-<footer>kura-ctl {{.Version}} · écoute sur 127.0.0.1 uniquement · aucune écriture chez Wasabi sans aperçu ni confirmation</footer>
+{{if not .CSRF}}<footer>kura-ctl {{.Version}} · écoute sur 127.0.0.1 uniquement · aucune écriture chez Wasabi sans aperçu ni confirmation</footer>{{end}}
+</div>
+</div>
 </body>
 </html>{{end}}
+{{define "logo"}}<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 13.5 16 5l13 8.5"/><path d="M7 11v16h18V11"/><path d="M13 27v-7.5h6V27"/></svg>{{end}}
 {{define "sheet"}}<article class="sheet" lang="{{.Lang}}">
   {{with .PageNote}}<p class="sheet-note">{{.}}</p>{{end}}
   {{if not .Letterhead.Empty}}{{with .Letterhead}}<header class="sheet-head">{{with .LogoURI}}<img src="{{.}}" alt="" class="sheet-logo">{{end}}<div>{{range $i, $l := .Lines}}{{if $i}}<br>{{end}}{{if eq $i 0}}<strong>{{$l}}</strong>{{else}}{{$l}}{{end}}{{end}}</div></header>{{end}}{{end}}

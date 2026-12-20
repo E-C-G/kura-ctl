@@ -2,7 +2,7 @@
 <div class="head">
   <h1>Vue d'ensemble</h1>
   <form method="post" action="/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/">
-    <button {{if $d.Report.Running}}disabled{{end}}>{{if $d.Report.Running}}Actualisation en cours…{{else}}Actualiser{{end}}</button></form>
+    <button class="ghost" {{if $d.Report.Running}}disabled{{end}}>{{if $d.Report.Running}}Actualisation en cours…{{else}}Actualiser{{end}}</button></form>
 </div>
 <p class="muted">Dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
 
