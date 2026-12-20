@@ -962,7 +962,15 @@ dernier test certifié. La vue d'ensemble signale :
   (`verify.every` de sa configuration) plus 7 jours, ou plus de 90 jours sans test planifié ;
 - **aucun certificat** : un poste qui a une clé de signature en service depuis plus que ce
   seuil, sans certificat importé. Un poste sans clé de signature n'est pas signalé : il ne peut
-  pas en produire.
+  pas en produire ;
+- **certificats écartés** : un certificat signé par une clé **révoquée** ne compte plus, sur la
+  page du bucket, dans la vue d'ensemble et dans le rapport mensuel (même règle,
+  `internal/certificat`). Le dernier test retenu est le plus récent d'une clé valable ; s'il n'en
+  reste aucun, alerte « certificats de PRA écartés : clé de signature révoquée le … ; aucun test
+  valable depuis ». Un poste dont la seule clé est révoquée est signalé aussi. Dans la liste, la
+  ligne porte « clé révoquée » ; le certificat reste en base et téléchargeable (historique).
+
+Le nom des fichiers téléchargés (PDF, certificat joint) ne garde que `[A-Za-z0-9._-]` du numéro.
 
 **PDF du certificat** (lot 4). Lien *PDF* de chaque certificat dans l'onglet Historique. Le PDF
 est produit à la demande (jamais gardé) et porte :

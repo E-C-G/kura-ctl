@@ -191,6 +191,10 @@ type certPanel struct {
 type certRow struct {
 	store.Certificate
 	ResultLabel string
+	// RevokedAt : la clé qui a signé ce certificat est révoquée depuis cette date ; le
+	// certificat reste en base et téléchargeable, mais ne compte plus.
+	RevokedAt time.Time
+	Revoked   bool
 }
 
 // certStatus : état du dernier certificat d'un poste, pour la page et la vue d'ensemble.
@@ -202,12 +206,16 @@ type certStatus struct {
 	StaleFor  time.Duration // seuil
 	StaleDays int
 	Message   string // "" : rien à signaler
+	Note      string // information sans alerte (certificats plus récents écartés)
 }
 
 // certStatusOf : seuil = fréquence du test planifié du poste + 7 jours, ou 90 jours.
-// « Aucun certificat » ne vise que les postes qui ont une clé de signature en service
-// depuis plus que ce seuil : un poste sans clé ne peut pas en produire.
-func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, last *store.Certificate, keys []store.SigningKey) certStatus {
+// Les certificats d'une clé révoquée sont écartés (certificat.LastValid) : le dernier
+// test retenu est le plus récent d'une clé valable. « Aucun certificat » vise les
+// postes qui ont une clé de signature en service depuis plus que ce seuil (un poste
+// sans clé ne peut pas en produire), ceux dont tous les certificats sont écartés, et
+// ceux dont la seule clé est révoquée.
+func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, certs []store.Certificate, keys []store.SigningKey) certStatus {
 	var every time.Duration
 	if pc, err := s.Store.PosteConfig(ctx, b.Name); err == nil {
 		if plan, ok := poste.VerifyOf(pc.YAML, b.Platform); ok {
@@ -217,17 +225,30 @@ func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, last *store.C
 	st := certStatus{StaleFor: certificat.StaleAfter(every)}
 	st.StaleDays = int(st.StaleFor.Hours() / 24)
 	now := s.now()
+	revoked := certificat.Revocations(keys)
+	last, skipped, revokedAt := certificat.LastValid(certs, revoked)
 	if last != nil {
 		st.Last, st.Has = *last, true
 		if now.Sub(last.TestedAt) > st.StaleFor {
 			st.Stale = true
 			st.Message = fmt.Sprintf("certificat de PRA trop ancien : dernier test certifié le %s (seuil %d jours)", dateFR(last.TestedAt), st.StaleDays)
 		}
+		if skipped > 0 && st.Message == "" {
+			// Un test plus récent existe mais ne compte pas : le dire, sans alerte.
+			st.Note = fmt.Sprintf("%d certificat(s) plus récent(s) écarté(s) : clé de signature révoquée le %s", skipped, dateFR(revokedAt))
+		}
+		return st
+	}
+	if skipped > 0 {
+		st.None = true
+		st.Message = fmt.Sprintf("certificats de PRA écartés : clé de signature révoquée le %s ; aucun test valable depuis", dateFR(revokedAt))
 		return st
 	}
 	var since time.Time
+	inService := false
 	for _, k := range keys {
 		if k.Status == store.SigningActive || k.Status == store.SigningReplaced {
+			inService = inService || k.Status == store.SigningActive
 			if since.IsZero() || k.ActivatedAt.Before(since) {
 				since = k.ActivatedAt
 			}
@@ -236,6 +257,17 @@ func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, last *store.C
 	if !since.IsZero() && now.Sub(since) > st.StaleFor {
 		st.None = true
 		st.Message = fmt.Sprintf("aucun certificat de PRA importé, clé de signature en service depuis le %s", dateFR(since))
+		return st
+	}
+	if !inService && len(revoked) > 0 && since.IsZero() {
+		var at time.Time
+		for _, t := range revoked {
+			if t.After(at) {
+				at = t
+			}
+		}
+		st.None = true
+		st.Message = fmt.Sprintf("aucune clé de signature en service (révoquée le %s) : aucun certificat de PRA possible, remettre au poste un paquet qui en porte une", dateFR(at))
 	}
 	return st
 }
@@ -255,35 +287,29 @@ func (s *Server) certPanelFor(ctx context.Context, b store.Bucket) certPanel {
 	for _, k := range keys {
 		p.HasSigning = p.HasSigning || k.Status == store.SigningActive
 	}
+	revoked := certificat.Revocations(keys)
 	for _, c := range certs {
-		p.Certs = append(p.Certs, certRow{Certificate: c, ResultLabel: certificat.ResultLabel(c.Result)})
+		at, rev := revoked[c.Fingerprint]
+		p.Certs = append(p.Certs, certRow{Certificate: c, ResultLabel: certificat.ResultLabel(c.Result), Revoked: rev, RevokedAt: at})
 	}
-	var last *store.Certificate
-	if len(certs) > 0 {
-		last = &certs[0]
-	}
-	p.Status = s.certStatusOf(ctx, b, last, keys)
+	p.Status = s.certStatusOf(ctx, b, certs, keys)
 	return p
 }
 
-// certAlerts : certificats trop anciens et postes équipés sans certificat, pour la vue
-// d'ensemble.
+// certAlerts : certificats trop anciens, écartés (clé révoquée) et postes équipés
+// sans certificat, pour la vue d'ensemble ; même règle que la page du bucket.
 func (s *Server) certAlerts(ctx context.Context, buckets []jobs.BucketSummary) []jobs.Alert {
-	lasts, err := s.Store.LastCertificates(ctx)
-	if err != nil {
-		return nil
-	}
 	var out []jobs.Alert
 	for _, bs := range buckets {
-		var last *store.Certificate
-		if c, ok := lasts[bs.Name]; ok {
-			last = &c
-		}
-		keys, err := s.Store.SigningKeys(ctx, bs.Name)
-		if err != nil || (last == nil && len(keys) == 0) {
+		certs, err := s.Store.Certificates(ctx, bs.Name)
+		if err != nil {
 			continue
 		}
-		if st := s.certStatusOf(ctx, bs.Bucket, last, keys); st.Message != "" {
+		keys, err := s.Store.SigningKeys(ctx, bs.Name)
+		if err != nil || (len(certs) == 0 && len(keys) == 0) {
+			continue
+		}
+		if st := s.certStatusOf(ctx, bs.Bucket, certs, keys); st.Message != "" {
 			out = append(out, jobs.Alert{Severity: wasabi.Medium, Bucket: bs.Name, Message: st.Message,
 				Link: "/buckets/" + bs.Name + "/certificats/importer", LinkText: "Importer un certificat"})
 		}

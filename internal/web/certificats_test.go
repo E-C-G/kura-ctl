@@ -233,3 +233,73 @@ func TestCertificatePDF(t *testing.T) {
 		t.Fatal("PDF non journalisé")
 	}
 }
+
+// importCert importe un certificat par l'aperçu puis la confirmation.
+func importCert(t *testing.T, hn *harness, tok string, cert []byte) {
+	t.Helper()
+	body := html.UnescapeString(hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}}, nil).Body.String())
+	m := seenDigestRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("aperçu :\n%s", body)
+	}
+	hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}, "etape": {"confirmer"}, "seen": {m[1]}, "confirm": {"acme-srv01"}}, nil)
+}
+
+// Un certificat signé par une clé révoquée ne compte plus, sur la page du bucket comme
+// dans la vue d'ensemble : le précédent d'une clé valable est retenu, sinon alerte.
+func TestCertificateOfRevokedKeyIsSetAside(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	ctx := context.Background()
+	now := hn.now()
+	overview := func() string { return html.UnescapeString(hn.do("GET", "/", nil, nil).Body.String()) }
+	page := func() string { return html.UnescapeString(hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()) }
+
+	key1 := posteSigningKey(t, hn, now.Add(-60*24*time.Hour))
+	importCert(t, hn, tok, certFor(t, key1, now.Add(-20*24*time.Hour), nil))
+	key2 := posteSigningKey(t, hn, now.Add(-10*24*time.Hour))
+	importCert(t, hn, tok, certFor(t, key2, now.Add(-2*24*time.Hour), nil))
+	if certs, _ := hn.st.Certificates(ctx, "acme-srv01"); len(certs) != 2 {
+		t.Fatalf("certificats importés : %d", len(certs))
+	}
+	fp2 := pra.Fingerprint(key2.Public().(ed25519.PublicKey))
+	if err := hn.st.RevokeSigningKey(ctx, "acme-srv01", fp2); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := hn.st.Bucket(ctx, "acme-srv01")
+	certs, _ := hn.st.Certificates(ctx, "acme-srv01")
+	keys, _ := hn.st.SigningKeys(ctx, "acme-srv01")
+	st := hn.srv.certStatusOf(ctx, b, certs, keys)
+	if !st.Has || !st.Last.TestedAt.Equal(now.Add(-20*24*time.Hour)) || st.Message != "" || !strings.Contains(st.Note, "1 certificat(s) plus récent(s) écarté(s)") {
+		t.Fatalf("dernier test retenu : %+v", st)
+	}
+	if p := page(); !strings.Contains(p, "clé révoquée") || !strings.Contains(p, "ne compte plus") {
+		t.Fatal("ligne du certificat écarté sans mention")
+	}
+	if o := overview(); strings.Contains(o, "certificats de PRA écartés") {
+		t.Fatal("alerte alors qu'un test valable reste")
+	}
+	// Plus aucun certificat valable : alerte, sur la page et dans la vue d'ensemble.
+	fp1 := pra.Fingerprint(key1.Public().(ed25519.PublicKey))
+	if err := hn.st.RevokeSigningKey(ctx, "acme-srv01", fp1); err != nil {
+		t.Fatal(err)
+	}
+	if o := overview(); !strings.Contains(o, "certificats de PRA écartés : clé de signature révoquée le") {
+		t.Fatalf("alerte absente :\n%s", o)
+	}
+	if !strings.Contains(page(), "aucun test valable depuis") {
+		t.Fatal("page du bucket sans l'alerte")
+	}
+}
+
+// Un poste dont la seule clé est révoquée, sans certificat, est signalé.
+func TestOnlyRevokedKeyIsAlerted(t *testing.T) {
+	hn, _ := adminHarness(t, nil)
+	ctx := context.Background()
+	key := posteSigningKey(t, hn, hn.now().Add(-5*24*time.Hour))
+	if err := hn.st.RevokeSigningKey(ctx, "acme-srv01", pra.Fingerprint(key.Public().(ed25519.PublicKey))); err != nil {
+		t.Fatal(err)
+	}
+	if o := html.UnescapeString(hn.do("GET", "/", nil, nil).Body.String()); !strings.Contains(o, "aucune clé de signature en service") {
+		t.Fatalf("alerte absente :\n%s", o)
+	}
+}
