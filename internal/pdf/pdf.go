@@ -92,6 +92,73 @@ func (w *Writer) Polyline(pts [][2]float64, gray, width float64) {
 	b.WriteString(" S 0 G 0.5 w 0 j\n")
 }
 
+// RGB : couleur en composantes de 0 à 1 (opérateurs rg et RG du PDF).
+type RGB struct{ R, G, B float64 }
+
+// Hex : couleur écrite #rrggbb ; une écriture invalide donne le noir.
+func Hex(s string) RGB {
+	var r, g, b int
+	if _, err := fmt.Sscanf(strings.TrimPrefix(s, "#"), "%02x%02x%02x", &r, &g, &b); err != nil {
+		return RGB{}
+	}
+	return RGB{float64(r) / 255, float64(g) / 255, float64(b) / 255}
+}
+
+func (c RGB) op(fill bool) string {
+	o := "RG"
+	if fill {
+		o = "rg"
+	}
+	return fmt.Sprintf("%.3f %.3f %.3f %s", c.R, c.G, c.B, o)
+}
+
+// TextRGB écrit une ligne de texte en couleur (texte blanc sur un en-tête plein).
+func (w *Writer) TextRGB(f Font, size, x, y float64, c RGB, s string) {
+	fmt.Fprintf(w.cur(), "BT %s /F%d %.2f Tf %.2f %.2f Td (%s) Tj ET 0 g\n", c.op(true), int(f)+1, size, x, PageHeight-y, escape(encode(s)))
+}
+
+// LineRGB trace un trait en couleur, de l'épaisseur donnée (filet).
+func (w *Writer) LineRGB(x1, y1, x2, y2 float64, c RGB, width float64) {
+	fmt.Fprintf(w.cur(), "%s %.2f w %.2f %.2f m %.2f %.2f l S 0 G 0.5 w\n", c.op(false), width, x1, PageHeight-y1, x2, PageHeight-y2)
+}
+
+// RectRGB : rectangle plein en couleur (bandeau, fond d'en-tête, bord d'un encadré).
+func (w *Writer) RectRGB(x, y, width, height float64, c RGB) {
+	fmt.Fprintf(w.cur(), "%s %.2f %.2f %.2f %.2f re f 0 g\n", c.op(true), x, PageHeight-y-height, width, height)
+}
+
+// PolylineRGB trace une ligne brisée en couleur (courbe), joints et bouts arrondis.
+func (w *Writer) PolylineRGB(pts [][2]float64, c RGB, width float64) {
+	if len(pts) < 2 {
+		return
+	}
+	b := w.cur()
+	fmt.Fprintf(b, "%s %.2f w 1 j 1 J", c.op(false), width)
+	path(b, pts)
+	b.WriteString(" S 0 G 0.5 w 0 j 0 J\n")
+}
+
+// PolygonRGB remplit le polygone fermé donné (aire sous une courbe).
+func (w *Writer) PolygonRGB(pts [][2]float64, c RGB) {
+	if len(pts) < 3 {
+		return
+	}
+	b := w.cur()
+	b.WriteString(c.op(true))
+	path(b, pts)
+	b.WriteString(" h f 0 g\n")
+}
+
+func path(b *bytes.Buffer, pts [][2]float64) {
+	for i, p := range pts {
+		op := "l"
+		if i == 0 {
+			op = "m"
+		}
+		fmt.Fprintf(b, " %.2f %.2f %s", p[0], PageHeight-p[1], op)
+	}
+}
+
 // Image pose une image (Decode) dans le rectangle donné : (x, y) est son coin en haut
 // à gauche, y compté depuis le haut de la page. Une même image posée sur plusieurs
 // pages n'est écrite qu'une fois dans le fichier.

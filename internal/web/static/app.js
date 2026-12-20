@@ -73,6 +73,75 @@
   document.addEventListener("htmx:load", function (e) { scan(e.target); });
 })();
 
+// Page d'un bucket : onglets (EVO-35). Sans script, toutes les sections s'affichent l'une
+// sous l'autre ; avec, un onglet à la fois. Une ancre de section (#sauvegarde, #cles,
+// #fiche, #retirer) ouvre l'onglet qui la contient ; flèches, Début et Fin au clavier.
+(function () {
+  "use strict";
+  function init(root) {
+    (root || document).querySelectorAll("nav.tabs").forEach(function (nav) {
+      if (nav.dataset.ready) return;
+      nav.dataset.ready = "1";
+      var links = [].slice.call(nav.querySelectorAll('a[href^="#onglet-"]'));
+      var panels = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+      if (!links.length || panels.indexOf(null) >= 0) return;
+      nav.setAttribute("role", "tablist");
+      nav.classList.add("js");
+      links.forEach(function (a, i) {
+        a.setAttribute("role", "tab");
+        a.id = "tab-" + panels[i].id;
+        a.setAttribute("aria-controls", panels[i].id);
+        panels[i].setAttribute("role", "tabpanel");
+        panels[i].setAttribute("aria-labelledby", a.id);
+        panels[i].removeAttribute("aria-label");
+      });
+      function show(i, focus) {
+        links.forEach(function (a, j) {
+          var on = i === j;
+          a.setAttribute("aria-selected", on ? "true" : "false");
+          a.tabIndex = on ? 0 : -1;
+          a.classList.toggle("on", on);
+          panels[j].hidden = !on;
+        });
+        if (focus) links[i].focus();
+      }
+      function target() {
+        var h = decodeURIComponent(location.hash.slice(1));
+        return h ? document.getElementById(h) : null;
+      }
+      function fromHash() {
+        var el = target();
+        var i = el ? panels.indexOf(el.closest(".tabpanel")) : -1;
+        return i < 0 ? 0 : i;
+      }
+      function follow() {
+        show(fromHash());
+        var el = target();
+        if (el && !el.classList.contains("tabpanel")) el.scrollIntoView();
+      }
+      links.forEach(function (a, i) {
+        a.addEventListener("click", function (e) {
+          e.preventDefault();
+          show(i);
+          history.replaceState(history.state, "", location.pathname + location.search + (i ? "#" + panels[i].id : ""));
+        });
+        a.addEventListener("keydown", function (e) {
+          var n = links.length, j = null;
+          if (e.key === "ArrowRight") j = (i + 1) % n;
+          else if (e.key === "ArrowLeft") j = (i - 1 + n) % n;
+          else if (e.key === "Home") j = 0;
+          else if (e.key === "End") j = n - 1;
+          if (j !== null) { e.preventDefault(); show(j, true); }
+        });
+      });
+      follow();
+      window.addEventListener("hashchange", function () { if (document.body.contains(nav)) follow(); });
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { init(); });
+  document.addEventListener("htmx:load", function (e) { init(e.target); });
+})();
+
 // Fiche de restauration : bouton « Imprimer » (aucun script en ligne). La console note
 // d'abord l'impression (empreinte de la page) ; si ce que décrit la page a changé depuis
 // son affichage, elle refuse et la page dit de la recharger.

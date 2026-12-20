@@ -51,3 +51,33 @@ func TestPDF(t *testing.T) {
 		_ = os.WriteFile(dir+"/recueil.pdf", book, 0o644)
 	}
 }
+
+// TestPDFBrand : bandeau et titres à la couleur de la marque, en-têtes de tableau pleins
+// (texte blanc), marque « Sauvegarde Kura » sauf en marque blanche ; même nombre de
+// pages et même empreinte avec ou sans la marque (EVO-35).
+func TestPDFBrand(t *testing.T) {
+	b := store.Bucket{Name: "acme-srv01", Region: "eu-central-1", ClientCode: "acme", Poste: "SRV01", Platform: store.PlatformLinuxAMD64}
+	in := input(t, store.PlatformLinuxAMD64, linuxConfig(b))
+	d, err := Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := d.PDF(now)
+	d.NoBrand = true
+	without := d.PDF(now)
+	for _, want := range []string{"0.184 0.435 0.451 rg", "0.184 0.435 0.451 RG", "1.000 1.000 1.000 rg", "Sauvegarde Kura"} {
+		if !bytes.Contains(with, []byte(want)) {
+			t.Errorf("%q absent du PDF", want)
+		}
+	}
+	if bytes.Contains(without, []byte("Sauvegarde Kura")) {
+		t.Error("marque dans un PDF en marque blanche")
+	}
+	pages := func(p []byte) int { return bytes.Count(p, []byte("/Type /Page ")) }
+	if pages(with) != pages(without) {
+		t.Errorf("pages : %d avec la marque, %d sans", pages(with), pages(without))
+	}
+	if d.Fingerprint != Fingerprint(in) {
+		t.Error("empreinte de la fiche changée")
+	}
+}

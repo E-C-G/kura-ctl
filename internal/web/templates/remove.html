@@ -1,5 +1,4 @@
 {{define "content"}}{{$d := .Data}}
-<p><a href="/buckets/{{$d.Bucket.Name}}">← {{$d.Bucket.Name}}</a></p>
 <h1>Retirer du suivi <span class="muted">· {{$d.Bucket.Name}}</span></h1>
 <p>Pour un bucket <strong>supprimé chez Wasabi</strong> : la console cesse de le relever et de le compter dans la vue d'ensemble. Elle ne supprime rien chez Wasabi.</p>
 <ul class="notes">
@@ -17,12 +16,12 @@
 <p><a href="/buckets/{{$d.Bucket.Name}}#cles">Désactiver ces clés (Clés du poste)</a></p>
 {{end}}
 {{if not $d.Blocked}}
-<section class="narrow">
+<section class="narrow notice high">
 <form method="post" action="/buckets/{{$d.Bucket.Name}}/retirer" autocomplete="off">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label>Pour retirer ce bucket du suivi, retaper son nom
     <input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Bucket.Name}}"></label>
-  <button>Retirer du suivi</button>
+  <button class="danger">Retirer du suivi</button>
 </form>
 </section>
 {{end}}

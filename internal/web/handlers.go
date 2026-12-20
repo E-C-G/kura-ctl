@@ -40,7 +40,8 @@ func (s *Server) parseTemplates() error {
 		"date":      func(t time.Time) string { return dateFR(t) },
 		"pricetext": priceText,
 		"datetime":  func(t time.Time) string { return dateTimeFR(t) },
-		"sevclass":  func(s string) string { return "sev-" + strings.NewReplacer("é", "e", " ", "-").Replace(s) },
+		"sevclass":  sevClass,
+		"cardArgs":  func(c clientCard, cur string) map[string]any { return map[string]any{"Card": c, "Cur": cur} },
 		"retention": func(o wasabi.ObjectLock) string {
 			if !o.Enabled {
 				return "désactivé"
@@ -90,6 +91,9 @@ func dateTimeFR(t time.Time) string {
 	return dateFR(t) + " " + t.Local().Format("15:04")
 }
 
+// sevClass : classe CSS d'une gravité (« haute » → sev-haute).
+func sevClass(s string) string { return "sev-" + strings.NewReplacer("é", "e", " ", "-").Replace(s) }
+
 // view est passé à tous les gabarits.
 type view struct {
 	Title   string
@@ -107,6 +111,7 @@ type crumb struct{ Label, Href string }
 
 // navSections donne le libellé et l'adresse de chaque entrée du menu.
 var navSections = map[string]crumb{
+	"clients":  {"Clients", "/clients"},
 	"buckets":  {"Buckets", "/buckets"},
 	"reports":  {"Rapports", "/rapports"},
 	"audit":    {"Journal", "/audit"},
@@ -283,6 +288,9 @@ type overviewData struct {
 	Sheets  []clientSheets // fiches de restauration, par client
 	Rows    []bucketRow    // buckets avec l'état de leur dernière sauvegarde, défauts en tête
 	HC      hcHeader
+	Night   nightBand    // bandeau « cette nuit »
+	Todo    []todoItem   // à traiter : postes en défaut, puis alertes
+	Cards   []clientCard // une carte par client
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +312,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, hc := s.overviewRows(r.Context(), ov)
 	s.render(w, r, "overview", view{Title: "Vue d'ensemble", Nav: "overview",
-		Data: overviewData{Overview: ov, Pricing: p, Report: rep, Sheets: s.clientSheetsFor(r.Context(), ov.Buckets), Rows: rows, HC: hc}})
+		Data: overviewData{Overview: ov, Pricing: p, Report: rep, Sheets: s.clientSheetsFor(r.Context(), ov.Buckets), Rows: rows, HC: hc,
+			Night: nightOf(rows), Todo: todoOf(rows, ov.Alerts), Cards: s.clientCards(r.Context(), rows, hc.Configured)}})
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
@@ -463,6 +472,16 @@ type bucketData struct {
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
 	Missing  bool            // le dernier relevé ou la dernière collecte n'ont pas trouvé le bucket
 	HC       hcPanel         // dernière sauvegarde (EVO-05)
+	Head     bucketHead      // en-tête d'état et compteurs des onglets (EVO-35)
+}
+
+// bucketHead : ce qui demande une action sur la page d'un bucket, remonté dans l'en-tête
+// d'état et compté sur les onglets pour qu'aucun écart ni aucune clé ne reste caché.
+type bucketHead struct {
+	Devs        int // écarts critiques ou hauts
+	KeysPending int // clés remises, installation à confirmer
+	FicheStale  bool
+	Custody     bool // consigne à remettre
 }
 
 func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
@@ -500,6 +519,18 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	for _, dev := range d.Deviations {
+		if dev.Severity == wasabi.Critical || dev.Severity == wasabi.High {
+			d.Head.Devs++
+		}
+	}
+	for _, k := range d.Keys.Keys {
+		if k.Status == "remise" {
+			d.Head.KeysPending++
+		}
+	}
+	d.Head.FicheStale = d.Fiche.Sheet.Stale
+	d.Head.Custody = d.Fiche.Encrypted && d.Fiche.Custody.Stale
 	now := s.now().UTC()
 	d.Recent, _ = s.Store.UsageRange(ctx, name, now.AddDate(0, 0, -30).Format("2006-01-02"), now.Format("2006-01-02"))
 	sort.Slice(d.Recent, func(i, j int) bool { return d.Recent[i].Day > d.Recent[j].Day })
@@ -524,7 +555,7 @@ func (s *Server) auditBucket(w http.ResponseWriter, r *http.Request) {
 		msg = "Relevé incomplet : " + err.Error()
 	}
 	s.flash(r, msg)
-	redirect(w, r, "/buckets/"+b.Name)
+	redirect(w, r, "/buckets/"+b.Name+"#onglet-reglages")
 }
 
 // usageJSON alimente les graphiques : ?bucket=<nom> (vide : tous), ?days=<n>.

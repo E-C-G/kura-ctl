@@ -353,7 +353,7 @@ func (s *Server) fixApply(w http.ResponseWriter, r *http.Request) {
 		}
 		s.flash(r, msg)
 	}
-	redirect(w, r, "/buckets/"+b.Name)
+	redirect(w, r, "/buckets/"+b.Name+"#onglet-reglages")
 }
 
 // --- clés des postes ---------------------------------------------------------------
@@ -467,7 +467,7 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(msg string) {
 		s.flash(r, msg)
-		redirect(w, r, "/buckets/"+b.Name)
+		redirect(w, r, "/buckets/"+b.Name+"#cles")
 	}
 	adm := s.adminState(ctx, o)
 	credName := strings.TrimSpace(r.PostFormValue("credential"))
@@ -659,7 +659,7 @@ func (s *Server) keyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	done := func(msg string) {
 		s.flash(r, msg)
-		redirect(w, r, "/buckets/"+b.Name)
+		redirect(w, r, "/buckets/"+b.Name+"#cles")
 	}
 	if adm := s.adminState(ctx, o); !adm.OK {
 		done(adm.Reason)

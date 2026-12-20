@@ -31,6 +31,7 @@ const (
 	setSIRET   = "report_company_siret"
 	setWeb     = "report_company_web"
 	setLogo    = "report_company_logo"
+	setNoBrand = "pdf_no_kura_brand" // "1" : PDF sans la marque « Sauvegarde Kura » (EVO-35)
 )
 
 // Company : en-tête complet de l'entreprise, réglé une fois dans la console. Chaque
@@ -38,6 +39,7 @@ const (
 type Company struct {
 	Name, Address, Phone, Email, SIRET, Web string
 	Logo                                    []byte // PNG ou JPEG ; vide : en-tête en texte seul
+	NoBrand                                 bool   // PDF remis en marque blanche, sans « Sauvegarde Kura »
 }
 
 // LoadCompany lit l'en-tête des réglages.
@@ -53,6 +55,11 @@ func LoadCompany(ctx context.Context, st *store.Store) (Company, error) {
 		}
 		*f.dst = v
 	}
+	nb, err := st.Setting(ctx, setNoBrand, "")
+	if err != nil {
+		return c, err
+	}
+	c.NoBrand = nb == "1"
 	logo, err := st.Setting(ctx, setLogo, "")
 	if err != nil || logo == "" {
 		return c, err
@@ -63,7 +70,11 @@ func LoadCompany(ctx context.Context, st *store.Store) (Company, error) {
 
 // SaveCompany enregistre les champs texte de l'en-tête (le logo à part : SaveLogo).
 func SaveCompany(ctx context.Context, st *store.Store, c Company) error {
-	for k, v := range map[string]string{setName: c.Name, setAddress: c.Address, setPhone: c.Phone, setEmail: c.Email, setSIRET: c.SIRET, setWeb: c.Web} {
+	nb := ""
+	if c.NoBrand {
+		nb = "1"
+	}
+	for k, v := range map[string]string{setName: c.Name, setAddress: c.Address, setPhone: c.Phone, setEmail: c.Email, setSIRET: c.SIRET, setWeb: c.Web, setNoBrand: nb} {
 		if err := st.SetSetting(ctx, k, v); err != nil {
 			return err
 		}
@@ -178,7 +189,7 @@ func Produce(ctx context.Context, st *store.Store, code string, m Month, v Varia
 		return Produced{}, err
 	}
 	issue := IssueDay(now)
-	b := PDF(r.Doc(v, l, Issue{Date: issue, Version: ver, Letterhead: co.Letterhead(l)}), issue)
+	b := PDF(r.Doc(v, l, Issue{Date: issue, Version: ver, Letterhead: co.Letterhead(l), NoBrand: co.NoBrand}), issue)
 	sum := sha256.Sum256(b)
 	p := Produced{Name: FileName(code, m, v), PDF: b, SHA256: hex.EncodeToString(sum[:]), Version: ver, Report: r}
 	if err := st.AddReportIssued(ctx, store.ReportIssued{Client: code, Month: m.String(), Variant: string(v), Lang: string(l),

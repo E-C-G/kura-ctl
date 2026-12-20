@@ -17,6 +17,7 @@
   <a class="brand" href="/">{{template "logo"}}<span>Kura<small>console</small></span></a>
   <nav aria-label="Navigation principale">
     <a href="/" {{if eq .Nav "overview"}}class="on" aria-current="page"{{end}}>Vue d'ensemble</a>
+    <a href="/clients" {{if eq .Nav "clients"}}class="on" aria-current="page"{{end}}>Clients</a>
     <a href="/buckets" {{if eq .Nav "buckets"}}class="on" aria-current="page"{{end}}>Buckets</a>
     <a href="/rapports" {{if eq .Nav "reports"}}class="on" aria-current="page"{{end}}>Rapports</a>
     <div class="sep" role="separator"></div>
@@ -41,6 +42,12 @@
 </div>
 </body>
 </html>{{end}}
+{{define "clientcard"}}{{$c := .Card}}<article class="card">
+  <header><a class="card-title" href="/clients/{{$c.Code}}">{{$c.Code}}</a>{{if and $c.Name (ne $c.Name $c.Code)}} <span class="muted">{{$c.Name}}</span>{{end}}<span class="{{$c.Class}}">{{$c.Label}}</span></header>
+  {{with $c.Band}}<div class="band band-sm" role="img" aria-label="30 derniers jours : {{$c.BandOK}} jour(s) où tous les postes suivis ont réussi">{{range .}}<span class="day day-{{.Kind}}" title="{{.Title}}"></span>{{end}}</div>{{end}}
+  <dl class="card-stats"><div><dt>Postes</dt><dd>{{$c.Postes}}</dd></div><div><dt>Facturé</dt><dd>{{bytes $c.Bytes}}</dd></div><div><dt>Coût mensuel</dt><dd>{{money $c.Cost $.Cur}}</dd></div></dl>
+  <p class="card-devs">{{range $sev, $n := $c.BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}{{if $c.Unaudited}}<span class="muted">pas encore relevé</span>{{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</p>
+</article>{{end}}
 {{define "logo"}}<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 13.5 16 5l13 8.5"/><path d="M7 11v16h18V11"/><path d="M13 27v-7.5h6V27"/></svg>{{end}}
 {{define "sheet"}}<article class="sheet" lang="{{.Lang}}">
   {{with .PageNote}}<p class="sheet-note">{{.}}</p>{{end}}

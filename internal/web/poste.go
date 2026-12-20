@@ -149,7 +149,7 @@ func (s *Server) posteSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, "configuration du poste enregistrée", b.Name, store.ResultOK, detail)
 	s.flash(r, "Configuration du poste enregistrée. Le paquet d'installation complète se crée dans « Clés du poste ».")
-	redirect(w, r, "/buckets/"+b.Name)
+	redirect(w, r, "/buckets/"+b.Name+"#cles")
 }
 
 // kitReadme : LISEZMOI.txt du kit.

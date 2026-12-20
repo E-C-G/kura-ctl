@@ -20,6 +20,7 @@ type Issue struct {
 	Date       time.Time         // date d'émission
 	Version    int               // 0 ou 1 : premier rapport de ce mois ; 2 et plus : « version N »
 	Letterhead *fiche.Letterhead // en-tête de l'entreprise (nil : aucun)
+	NoBrand    bool              // PDF sans la marque « Sauvegarde Kura »
 }
 
 // NotTracked : ce que dit le rapport d'une partie que la console ne suit pas encore.
@@ -282,7 +283,7 @@ func (r Report) Doc(v Variant, l fiche.Lang, is Issue) fiche.Doc {
 	if l == "" {
 		l = fiche.FR
 	}
-	d := fiche.Doc{Lang: l, Letterhead: is.Letterhead}
+	d := fiche.Doc{Lang: l, Letterhead: is.Letterhead, NoBrand: is.NoBrand}
 	d.Title = pick(l, "Rapport mensuel des sauvegardes", "Monthly backup report")
 	d.Subtitle = r.clientLabel() + " · " + r.Month.Label(l)
 	if v == Internal {

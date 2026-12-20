@@ -24,6 +24,18 @@ const (
 	pageBottom = pdf.PageHeight - marginBot
 )
 
+// Couleurs des PDF (EVO-35) : marque pétrole sur les filets, les titres de section et
+// les en-têtes de tableau, ambre sur le bord des avertissements. Le texte courant reste
+// noir ; les fonds sont très clairs, pour rester lisibles imprimés en noir et blanc.
+var (
+	colBrand      = pdf.Hex("#2f6f73")
+	colBrandLight = pdf.Hex("#e3efef")
+	colWarn       = pdf.Hex("#b54708")
+	colWarnLight  = pdf.Hex("#fdf1e0")
+	colWhite      = pdf.RGB{R: 1, G: 1, B: 1}
+	colRule       = pdf.Hex("#bfc5cf")
+)
+
 // PDF : le document en PDF A4, même contenu que la page HTML et le Markdown. Les
 // polices sont les polices standard des lecteurs PDF : rien n'est embarqué.
 func (d Doc) PDF(created time.Time) []byte {
@@ -42,6 +54,7 @@ func PDFBook(title string, created time.Time, docs ...Doc) []byte {
 		n := w.Pages() - first
 		for i := 0; i < n; i++ {
 			w.SetPage(first + i)
+			w.LineRGB(marginX, pdf.PageHeight-46, marginX+contentW, pdf.PageHeight-46, colRule, 0.5)
 			left := d.Title
 			if d.Fingerprint != "" {
 				left += " · " + d.Lang.pick("empreinte ", "fingerprint ") + FingerprintShort(d.Fingerprint)
@@ -65,9 +78,13 @@ type render struct {
 
 func (r *render) newPage() {
 	r.w.AddPage()
+	r.w.RectRGB(0, 0, pdf.PageWidth, 6, colBrand)
 	r.y = marginTop
 	if r.d == nil {
 		return
+	}
+	if !r.d.NoBrand {
+		kuraMark(r.w, marginX+contentW, 30)
 	}
 	if r.d.PageNote != "" {
 		r.y += 8
@@ -150,9 +167,9 @@ func (r *render) doc(d Doc) {
 		r.gap(10)
 		r.need(16 + 3*bodyLead) // pas de titre seul en bas de page
 		r.y += 14
-		r.w.Text(pdf.Bold, 12, marginX, r.y, s.Title)
+		r.w.TextRGB(pdf.Bold, 12, marginX, r.y, colBrand, s.Title)
 		r.y += 4
-		r.w.Line(marginX, r.y, marginX+contentW, r.y, 0.6)
+		r.w.LineRGB(marginX, r.y, marginX+contentW, r.y, colBrand, 1)
 		r.gap(2)
 		for _, bl := range s.Blocks {
 			r.block(bl)
@@ -230,7 +247,11 @@ func (r *render) chart(c Chart) {
 		if len(pts) == 1 {
 			pts = append(pts, [2]float64{pts[0][0] + 1.5, pts[0][1]})
 		}
-		r.w.Polyline(pts, 0.2, 1.2)
+		// Aire claire sous la courbe, puis le trait à la couleur de la marque.
+		area := append([][2]float64{{pts[0][0], top + h}}, pts...)
+		area = append(area, [2]float64{pts[len(pts)-1][0], top + h})
+		r.w.PolygonRGB(area, colBrandLight)
+		r.w.PolylineRGB(pts, colBrand, 1.4)
 	}
 	r.y += h + labels
 	r.w.Text(pdf.Regular, 7, x0, r.y, c.From)
@@ -238,7 +259,7 @@ func (r *render) chart(c Chart) {
 	r.y += 2
 }
 
-// warn : avertissement en gras sur fond gris, coupé à la largeur.
+// warn : avertissement en gras sur fond ambre très clair, bord gauche ambre, coupé à la largeur.
 func (r *render) warn(text string) {
 	ls := pdf.Wrap(pdf.Bold, bodySize, contentW-2*cellPad-4, text)
 	for i, l := range ls {
@@ -249,8 +270,8 @@ func (r *render) warn(text string) {
 		if r.y+h > pageBottom {
 			r.newPage()
 		}
-		r.w.Rect(marginX, r.y, contentW, h, 0.88)
-		r.w.Rect(marginX, r.y, 2, h, 0.2)
+		r.w.RectRGB(marginX, r.y, contentW, h, colWarnLight)
+		r.w.RectRGB(marginX, r.y, 3, h, colWarn)
 		top := r.y
 		if i == 0 {
 			top += cellPad
@@ -321,12 +342,16 @@ func (r *render) table(head []string, rows [][]string, firstBold bool) {
 	}
 	drawRow := func(cells [][]string, h float64, header bool) {
 		if header {
-			r.w.Rect(marginX, r.y, contentW, h, 0.9)
+			r.w.RectRGB(marginX, r.y, contentW, h, colBrand)
 		}
 		x := marginX
 		for c := 0; c < cols; c++ {
 			for i, l := range cells[c] {
-				r.w.Text(font(c, header), tableSize, x+cellPad, r.y+cellPad+float64(i+1)*tableLead-2.5, l)
+				if header {
+					r.w.TextRGB(font(c, header), tableSize, x+cellPad, r.y+cellPad+float64(i+1)*tableLead-2.5, colWhite, l)
+				} else {
+					r.w.Text(font(c, header), tableSize, x+cellPad, r.y+cellPad+float64(i+1)*tableLead-2.5, l)
+				}
 			}
 			x += widths[c]
 		}
@@ -415,4 +440,24 @@ func truncate(f pdf.Font, size, width float64, s string) string {
 		r = r[:len(r)-1]
 	}
 	return string(r) + "…"
+}
+
+// kuraMark : petite marque « Sauvegarde Kura » alignée à droite, en haut de page : le
+// logotype (un kura, entrepôt, en trois traits, comme static/kura.svg) et le nom.
+// Dessin isolé ici pour être remplacé d'un coup avec le logotype définitif.
+func kuraMark(w *pdf.Writer, right, baseline float64) {
+	const size, text = 8.0, "Sauvegarde Kura"
+	tw := pdf.Width(pdf.Bold, size, text)
+	w.TextRGB(pdf.Bold, size, right-tw, baseline, colBrand, text)
+	// Logotype de 32 unités ramené à 12 points, à gauche du nom.
+	const k = 12.0 / 32
+	x0, y0 := right-tw-4-32*k, baseline+2-32*k
+	pt := func(x, y float64) [2]float64 { return [2]float64{x0 + x*k, y0 + y*k} }
+	for _, stroke := range [][][2]float64{
+		{pt(3, 13.5), pt(16, 5), pt(29, 13.5)},               // toit
+		{pt(7, 11), pt(7, 27), pt(25, 27), pt(25, 11)},       // murs
+		{pt(13, 27), pt(13, 19.5), pt(19, 19.5), pt(19, 27)}, // porte
+	} {
+		w.PolylineRGB(stroke, colBrand, 0.9)
+	}
 }

@@ -19,16 +19,18 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
-| EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **lot 1** (socle) |
+| EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
 bucket, puis une relecture du réglage chez Wasabi ; le résultat va au journal d'audit.
 
 ## Ce que fait la console
 
-- **Vue d'ensemble** : par client et par bucket, espace facturé, nombre d'objets,
-  coût mensuel estimé, alertes (forte croissance sur 7 jours, statistiques non à
-  jour depuis plus de 3 jours, écart critique ou important au modèle, réglage illisible).
+- **Vue d'ensemble** : bandeau « cette nuit » (postes sauvegardés), liste « À traiter »,
+  carte par client, puis par bucket espace facturé, coût mensuel estimé et écarts ; alertes
+  (forte croissance sur 7 jours, statistiques non à jour depuis plus de 3 jours, écart
+  critique ou important au modèle, réglage illisible). Région, objets et supprimé encore
+  facturé sont sur la page de chaque bucket.
 - **Import des buckets** : la console liste les buckets du compte ; on rattache
   chacun à un code client (`acme`, proposé à partir du nom `acme-srv01`) et au poste
   sauvegardé.
@@ -924,19 +926,41 @@ La console suit un seul jeu de couleurs et de composants (EVO-35), défini en t�
 selon le système) et l'impression ; aucune couleur ailleurs dans la feuille (test
 `TestCSSColorsOnlyInRoot`). Les courbes lisent ces mêmes variables.
 
-- **Barre latérale** : Vue d'ensemble, Buckets, Rapports, puis Journal et Réglages ; en
-  bas, « Verrouiller » et la version. Sous 900 px de large, elle devient une barre du haut.
+- **Barre latérale** : Vue d'ensemble, Clients, Buckets, Rapports, puis Journal et Réglages ;
+  en bas, « Verrouiller » et la version. Sous 900 px de large, elle devient une barre du haut.
 - **Fil d'Ariane** en tête des pages d'un bucket (configuration du poste, correction,
   retrait, paquet, fiche) et d'un client.
 - **Première ouverture et déverrouillage** : page centrée avec le logotype, sans menu ; le
   rappel « écoute sur 127.0.0.1 uniquement · aucune écriture chez Wasabi sans aperçu ni
   confirmation » n'est plus répété sur chaque page.
+- **Vue d'ensemble** : bandeau « cette nuit » avec un anneau (postes dont la dernière
+  sauvegarde est réussie, sur les postes suivis par healthchecks) et les chiffres du compte ;
+  liste **À traiter** (postes en défaut, puis alertes par gravité, avec un lien vers l'endroit
+  où agir) ou « rien à traiter » ; une **carte par client** (postes, facturé, coût mensuel,
+  suivi, écarts, bande des 30 derniers jours) ; tableau des buckets réduit à six colonnes ;
+  formule du coût repliée sous la courbe.
+- **Clients** (`/clients`) : les mêmes cartes, clients avec un poste en défaut en tête. La page
+  d'un client montre un bandeau d'état, une carte par bucket, puis prix et rapports.
+- **Page d'un bucket** : bandeau d'état (dernière sauvegarde, réglages, clés, fiche, facturé)
+  puis onglets *État*, *Réglages*, *Poste et clés*, *Fiche*, *Usage*, *Historique* (changements
+  d'état healthchecks). Les onglets se commandent au clavier (flèches, Début, Fin) et l'adresse
+  garde l'onglet ouvert (`#onglet-reglages`, `#cles`, `#fiche`…) : après une écriture, la console
+  revient sur l'onglet d'où elle est partie. *Retirer de la console* est en bas de *Réglages*.
 - **États** : pastille d'un mot avec un point (`ok`, `haute`, `moyenne`, `info`…), jamais la
   couleur seule. **Notices** en tête de page avec un bord gauche coloré.
 - **Boutons** : principal (bleu) pour lire ou préparer, secondaire (contour) pour les
   relectures comme « Actualiser » ou « Relever les réglages », rouge pour désactiver ou
-  supprimer ; l'orangé est réservé aux écritures chez Wasabi (encadré d'écriture, lot 3).
+  supprimer. L'orangé est réservé aux écritures chez Wasabi : chaque formulaire qui écrit
+  (correction d'un réglage, création d'un bucket, d'une clé ou d'un kit, confirmation
+  d'installation) est dans un **encadré d'écriture** orangé, avec le nom du bucket à retaper ;
+  le bouton de correction s'appelle « Écrire chez Wasabi ». Le retrait, qui n'écrit rien chez
+  Wasabi, est dans un encadré rouge. Le mot de passe d'un paquet, affiché une fois, est dans un
+  encadré à part.
 - **Courbes** : moins de 7 jours relevés, la page le dit au lieu d'afficher un cadre vide.
+- **PDF** (fiche de restauration, recueil, consigne de garde des clés, rapport mensuel) : titres
+  de section et en-têtes de tableau en pétrole, avertissements en ambre, bande en haut de page,
+  filet de pied de page ; petite marque « Sauvegarde Kura » en haut à droite, à retirer dans
+  *Réglages › En-tête des rapports* (case cochée par défaut). Le nombre de pages ne change pas.
 - **Logotype** : un kura (entrepôt) en trois traits, `static/kura.svg` et
   `static/favicon.svg` ; dessin de travail, à remplacer dans ces deux fichiers.
 
@@ -945,6 +969,8 @@ selon le système) et l'impression ; aucune couleur ailleurs dans la feuille (te
 | ![Vue d'ensemble](docs/captures/vue-ensemble.png) | ![Page d'un bucket](docs/captures/bucket.png) |
 | **Thème sombre** | **Déverrouillage** |
 | ![Thème sombre](docs/captures/vue-ensemble-sombre.png) | ![Déverrouillage](docs/captures/deverrouillage.png) |
+| **Encadré d'écriture** | **Fiche de restauration (PDF)** |
+| ![Encadré d'écriture](docs/captures/ecriture.png) | ![Fiche de restauration en PDF](docs/captures/fiche-pdf.png) |
 
 Captures de l'essai dans le navigateur (compte Wasabi factice), à refaire à chaque lot.
 

@@ -1,51 +1,68 @@
-{{define "content"}}{{$d := .Data}}{{$cur := $d.Pricing.Currency}}
+{{define "content"}}{{$d := .Data}}{{$cur := $d.Pricing.Currency}}{{$n := $d.Night}}
 <div class="head">
   <h1>Vue d'ensemble</h1>
   <form method="post" action="/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="/">
     <button class="ghost" {{if $d.Report.Running}}disabled{{end}}>{{if $d.Report.Running}}Actualisation en cours…{{else}}Actualiser{{end}}</button></form>
 </div>
-<p class="muted">Dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
 
 {{if $d.HC.Configured}}
 {{if $d.HC.Blocked}}<p class="flash error">healthchecks : la clé donne les URL de ping des checks (lecture et écriture). Relevés arrêtés : régler une clé en lecture seule dans les <a href="/settings#healthchecks">Réglages</a>.</p>
 {{else if $d.HC.Stale}}<p class="flash error">{{if $d.HC.Status.OKAt.IsZero}}État des sauvegardes jamais relevé{{else}}État des sauvegardes relevé le {{datetime $d.HC.Status.OKAt}}, aucun relevé réussi depuis plus d'une heure{{end}}{{with $d.HC.Status.Error}} : {{.}}{{end}}. L'état affiché est le dernier connu.</p>{{end}}
-<p class="hc-summary">{{if $d.HC.Faults}}<span class="badge sev-haute">{{$d.HC.Faults}} poste(s) en défaut</span>{{else}}<span class="badge ok">aucun poste en défaut</span>{{end}} <span class="muted">· état healthchecks relevé le {{datetime $d.HC.Status.OKAt}}</span></p>
-{{else}}<p class="muted">Dernière sauvegarde des postes : <a href="/settings#healthchecks">régler la clé healthchecks en lecture seule</a> pour la voir ici.</p>{{end}}
-
-{{with $d.Alerts}}
-<section class="alerts">
-  <h2>Alertes</h2>
-  <ul>{{range .}}<li class="{{sevclass .Severity}}"><span class="badge {{sevclass .Severity}}">{{.Severity}}</span> <a href="/buckets/{{.Bucket}}">{{.Bucket}}</a> : {{.Message}}{{if .Link}} · <a href="{{.Link}}">{{.LinkText}}</a>{{end}}</li>{{end}}</ul>
-</section>
 {{end}}
 
-<section class="tiles">
-  <div class="tile"><span>Stockage facturé (dernier jour)</span><strong>{{tb $d.TotalTB}} To</strong></div>
-  <div class="tile"><span>Moyenne sur 30 jours</span><strong>{{tb $d.MonthAvgTB}} To</strong></div>
-  <div class="tile"><span>Coût mensuel estimé</span><strong>{{money $d.BilledCost $cur}}</strong>
-    {{if $d.MinimumHits}}<em>minimum facturé d'1 To actif ({{money $d.MonthCost $cur}} d'usage réel)</em>{{end}}</div>
-  <div class="tile"><span>Buckets suivis</span><strong>{{len $d.Buckets}}</strong></div>
+<section class="night tone-{{$n.Tone}}" aria-label="Cette nuit">
+  {{if $d.HC.Configured}}
+  <svg class="ring" viewBox="0 0 64 64" role="img" aria-label="{{$n.OK}} poste(s) OK sur {{$n.Total}}"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" cx="32" cy="32" r="26" stroke-dasharray="{{$n.Dash}}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle">{{$n.OK}}/{{$n.Total}}</text></svg>
+  <div class="night-main">
+    <p class="night-title">{{if $d.HC.Faults}}<span class="badge sev-haute">{{$d.HC.Faults}} poste(s) en défaut</span>{{else}}<span class="badge ok">aucun poste en défaut</span>{{end}}</p>
+    <p class="night-counts"><span>{{$n.OK}} OK</span>{{if $n.Late}} · <span class="sev-moyenne">{{$n.Late}} en retard</span>{{end}}{{if $n.Down}} · <span class="sev-haute">{{$n.Down}} en échec</span>{{end}}{{if $n.Others}} · <span class="muted">{{$n.Others}} en pause ou nouveau(x)</span>{{end}}{{if $n.Off}} · <span class="muted">{{$n.Off}} non suivi(s)</span>{{end}}</p>
+    <p class="hint">État healthchecks relevé le {{datetime $d.HC.Status.OKAt}} · dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
+  </div>
+  {{else}}
+  <div class="night-main">
+    <p class="night-title">Dernière sauvegarde des postes : <a href="/settings#healthchecks">régler la clé healthchecks en lecture seule</a> pour la voir ici.</p>
+    <p class="hint">Dernière actualisation : {{if $d.Report.At.IsZero}}en cours{{else}}{{datetime $d.Report.At}}{{end}}{{with $d.Report.Errors}} · <span class="sev-haute">{{len .}} bucket(s) en erreur</span>{{end}}</p>
+  </div>
+  {{end}}
+  <dl class="night-stats">
+    <div><dt>Stockage facturé (dernier jour)</dt><dd>{{tb $d.TotalTB}} To</dd></div>
+    <div><dt>Moyenne sur 30 jours</dt><dd>{{tb $d.MonthAvgTB}} To</dd></div>
+    <div><dt>Coût mensuel estimé</dt><dd>{{money $d.BilledCost $cur}}</dd>{{if $d.MinimumHits}}<dd class="hint">minimum facturé d'1 To actif ({{money $d.MonthCost $cur}} d'usage réel)</dd>{{end}}</div>
+    <div><dt>Buckets suivis</dt><dd>{{len $d.Buckets}}</dd></div>
+  </dl>
+</section>
+
+<section class="todo" id="a-traiter">
+  <h2>À traiter{{with $d.Todo}} <span class="count">{{len .}}</span>{{end}}</h2>
+  {{if $d.Todo}}<ul>{{range $d.Todo}}<li><span class="{{.Class}}">{{.Label}}</span> <span class="todo-text"><a href="/buckets/{{.Bucket}}">{{.Bucket}}</a> : {{.Text}}</span>{{if .Link}} <a class="todo-act" href="{{.Link}}">{{.LinkText}}</a>{{end}}</li>{{end}}</ul>
+  {{else}}<p class="todo-empty"><span class="badge ok">rien à traiter</span> <span class="muted">aucune alerte ni poste en défaut.</span></p>{{end}}
 </section>
 
 <section>
-  <h2>Stockage facturé sur 12 mois</h2>
-  <canvas class="chart" data-usage="/api/usage?days=365" data-stack="bucket" height="90"></canvas>
+  <h2>Clients</h2>
+  <div class="cards">{{range $d.Cards}}{{template "clientcard" (cardArgs . $cur)}}{{end}}</div>
 </section>
 
 <section>
   <h2>Buckets</h2>
   <table>
-    <thead><tr><th>Client</th><th>Bucket</th><th>Dernière sauvegarde</th><th>Région</th><th class="num">Facturé</th><th class="num">Supprimé facturé</th><th class="num">Objets</th><th class="num">Coût mensuel</th><th>Écarts au modèle</th><th>Dernier jour</th></tr></thead>
+    <thead><tr><th>Client</th><th>Bucket</th><th>Dernière sauvegarde</th><th class="num">Facturé</th><th class="num">Coût mensuel</th><th>Écarts au modèle</th></tr></thead>
     <tbody>{{range $d.Rows}}
-      <tr><td>{{.ClientCode}}</td><td><a href="/buckets/{{.Name}}">{{.Name}}</a>{{with .Poste}} <span class="muted">({{.}})</span>{{end}}</td>
-        <td><span class="{{.HC.Class}}">{{.HC.Label}}</span> <span class="hint">{{.HC.Detail}}</span></td><td>{{.Region}}</td>
-        <td class="num">{{bytes .Last.PaddedBytes}}</td><td class="num">{{bytes .Last.DeletedBytes}}</td><td class="num">{{.Last.Objects}}</td>
+      <tr><td><a href="/clients/{{.ClientCode}}">{{.ClientCode}}</a></td><td class="nowrap"><a href="/buckets/{{.Name}}">{{.Name}}</a>{{with .Poste}} <span class="muted">({{.}})</span>{{end}}</td>
+        <td><span class="{{.HC.Class}}">{{.HC.Label}}</span> <span class="hint">{{.HC.Detail}}</span></td>
+        <td class="num">{{bytes .Last.PaddedBytes}}</td>
         <td class="num">{{money .MonthCost $cur}}</td>
-        <td>{{range $sev, $n := .BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}{{if .AuditedAt.IsZero}}<span class="muted">pas encore relevé</span>{{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</td>
-        <td>{{or .LastDay "—"}}</td></tr>
+        <td>{{range $sev, $n := .BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}{{if .AuditedAt.IsZero}}<span class="muted">pas encore relevé</span>{{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</td></tr>
     {{end}}</tbody>
   </table>
-  <p class="hint">Coût estimé selon la formule de Wasabi : chaque jour, max(stockage actif du compte, 1 To) + stockage supprimé encore facturé, moyenne des {{$d.Days}} dernier(s) jour(s) connus × {{money $d.Pricing.PerTB $cur}} par To (1 To = 1024 Go). La facture fait foi.</p>
+  <p class="hint">Région, supprimé encore facturé, objets et dernier jour publié : sur la page de chaque bucket.</p>
+</section>
+
+<section>
+  <h2>Stockage facturé sur 12 mois</h2>
+  <canvas class="chart" data-usage="/api/usage?days=365" data-stack="bucket" height="90"></canvas>
+  <details class="hint"><summary>Formule du coût estimé</summary>
+  <p>Coût estimé selon la formule de Wasabi : chaque jour, max(stockage actif du compte, 1 To) + stockage supprimé encore facturé, moyenne des {{$d.Days}} dernier(s) jour(s) connus × {{money $d.Pricing.PerTB $cur}} par To (1 To = 1024 Go). La facture fait foi.</p></details>
 </section>
 
 <section>

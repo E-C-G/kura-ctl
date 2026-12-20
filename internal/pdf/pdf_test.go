@@ -163,3 +163,26 @@ func TestImage(t *testing.T) {
 		t.Fatal("PDF non reproductible")
 	}
 }
+
+// TestColors : couleurs RVB (EVO-35) en plus des gris, opérateurs rg et RG.
+func TestColors(t *testing.T) {
+	if c := Hex("#2f6f73"); c.R < 0.18 || c.R > 0.19 || c.G < 0.43 || c.G > 0.44 {
+		t.Fatalf("Hex : %+v", c)
+	}
+	if c := Hex("vert"); c != (RGB{}) {
+		t.Fatalf("couleur invalide : %+v", c)
+	}
+	w := &Writer{}
+	brand := Hex("#2f6f73")
+	w.RectRGB(10, 10, 100, 6, brand)
+	w.LineRGB(10, 20, 110, 20, brand, 1)
+	w.TextRGB(Bold, 9, 10, 30, RGB{1, 1, 1}, "En-tête")
+	w.PolylineRGB([][2]float64{{0, 0}, {10, 10}}, brand, 1.2)
+	w.PolygonRGB([][2]float64{{0, 0}, {10, 10}, {20, 0}}, brand)
+	page := w.pages[0].String()
+	for _, want := range []string{"0.184 0.435 0.451 rg", "0.184 0.435 0.451 RG", "1.000 1.000 1.000 rg /F2", " h f 0 g", "re f 0 g"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("%q absent :\n%s", want, page)
+		}
+	}
+}

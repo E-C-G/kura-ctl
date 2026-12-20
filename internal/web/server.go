@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -281,6 +282,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	app.HandleFunc("GET /rapports", s.reportsPage)
 	app.HandleFunc("POST /rapports/pdf", s.reportPDF)
 	app.HandleFunc("POST /rapports/mois", s.reportsZip)
+	app.HandleFunc("GET /clients", s.clientsPage)
 	app.HandleFunc("GET /clients/{code}", s.clientPage)
 	app.HandleFunc("POST /clients/{code}/prix", s.pricePreviewSubmit)
 	app.HandleFunc("POST /clients/{code}/prix/confirmer", s.priceApply)
@@ -501,6 +503,13 @@ func sessionOf(r *http.Request) *session {
 func redirect(w http.ResponseWriter, r *http.Request, to string) {
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", to)
+		// Même page, ancre d'un onglet (EVO-35) : le navigateur ne ferait que défiler, sans
+		// recharger la page ni son message ; htmx recharge alors après avoir posé l'ancre.
+		if path, _, ok := strings.Cut(to, "#"); ok {
+			if cur, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && cur.Path == path {
+				w.Header().Set("HX-Refresh", "true")
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
