@@ -305,6 +305,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ov.Alerts = append(ov.Alerts, s.ficheAlerts(r.Context(), ov.Buckets)...)
+	ov.Alerts = append(ov.Alerts, s.certAlerts(r.Context(), ov.Buckets)...)
 	jobs.SortAlerts(ov.Alerts)
 	var rep jobs.Report
 	if o := s.current(); o != nil {
@@ -468,6 +469,7 @@ type bucketData struct {
 	Pricing  jobs.Pricing
 	Keys     keysView
 	Signing  signingView // clés de signature des certificats de PRA (EVO-22)
+	Certs    certPanel   // certificats de PRA importés (EVO-22)
 	PosteCfg posteView
 	Fiche    ficheView
 	Fixes    map[string]bool // corrections utiles : strategie, cycle-de-vie, retention
@@ -507,6 +509,7 @@ func (s *Server) bucketPage(w http.ResponseWriter, r *http.Request) {
 	d.Pricing = s.pricing(ctx)
 	d.Keys = s.keysFor(ctx, s.current(), d.Bucket)
 	d.Signing = s.signingFor(ctx, d.Bucket, d.Keys.Once)
+	d.Certs = s.certPanelFor(ctx, d.Bucket)
 	d.PosteCfg = s.posteFor(ctx, d.Bucket)
 	d.Missing = missingAtWasabi(d.Bucket)
 	d.Fiche = s.ficheFor(ctx, d.Bucket)

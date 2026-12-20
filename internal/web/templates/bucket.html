@@ -9,6 +9,7 @@
     <li><span class="bstate-k">Réglages</span> {{if $d.AuditedAt.IsZero}}<span class="badge muted">pas encore relevé</span>{{else}}{{range $sev, $n := $d.BySeverity}}<span class="badge {{sevclass $sev}}">{{$n}} {{$sev}}</span> {{else}}<span class="badge ok">conforme</span>{{end}}{{end}}</li>
     <li><span class="bstate-k">Clés</span> {{if $d.Head.KeysPending}}<a href="#cles" class="badge sev-moyenne">{{$d.Head.KeysPending}} installation(s) à confirmer</a>{{else if $d.Keys.Keys}}<span class="badge ok">à jour</span>{{else}}<span class="badge muted">aucune</span>{{end}}</li>
     <li><span class="bstate-k">Fiche</span> {{if $d.Head.FicheStale}}<a href="#fiche" class="badge sev-moyenne">à réimprimer</a>{{else if $d.Fiche.Sheet.Issued}}<span class="badge ok">à jour</span>{{else}}<span class="badge muted">jamais remise</span>{{end}}{{if $d.Head.Custody}} <a href="#fiche" class="badge sev-moyenne">consigne à remettre</a>{{end}}</li>
+    <li><span class="bstate-k">PRA</span> {{$cs := $d.Certs.Status}}{{if $cs.Stale}}<a href="#certificats" class="badge sev-moyenne">certificat trop ancien</a>{{else if $cs.None}}<a href="#certificats" class="badge sev-moyenne">aucun certificat</a>{{else if $cs.Has}}<span class="badge ok">certifié le {{date $cs.Last.TestedAt}}</span>{{else}}<span class="badge muted">aucun certificat</span>{{end}}</li>
     <li><span class="bstate-k">Facturé</span> <strong>{{bytes $d.Last.PaddedBytes}}</strong> <span class="muted">· {{money $d.MonthCost $cur}} / mois</span></li>
   </ul>
   {{if $d.Missing}}<p class="flash error">Le dernier relevé n'a pas trouvé ce bucket chez Wasabi. S'il a été supprimé : <a href="/buckets/{{$d.Name}}/retirer">le retirer du suivi</a> (la console vérifie d'abord qu'il n'existe plus).</p>{{end}}
@@ -20,7 +21,7 @@
   <a href="#onglet-poste">Poste et clés{{with $d.Head.KeysPending}} <span class="count med">{{.}}</span>{{end}}</a>
   <a href="#onglet-fiche">Fiche{{if or $d.Head.FicheStale $d.Head.Custody}} <span class="count med">!</span>{{end}}</a>
   <a href="#onglet-usage">Usage</a>
-  <a href="#onglet-historique">Historique</a>
+  <a href="#onglet-historique">Historique{{if or $d.Certs.Status.Stale $d.Certs.Status.None}} <span class="count med">!</span>{{end}}</a>
 </nav>
 
 <div class="tabpanel" id="onglet-etat" aria-label="État">
@@ -282,6 +283,24 @@
 </div>
 
 <div class="tabpanel" id="onglet-historique" aria-label="Historique">
+<span id="certificats" class="anchor"></span>
+<section>
+  <h2>Certificats de PRA</h2>
+  {{with $d.Certs.Error}}<p class="flash error">{{.}}</p>{{end}}
+  {{with $d.Certs.Status.Message}}<p class="flash error">{{.}}.</p>{{end}}
+  {{if $d.Certs.Certs}}
+  <table>
+    <thead><tr><th>Test</th><th>N°</th><th>Résultat</th><th>Clé</th><th>Importé</th></tr></thead>
+    <tbody>{{range $d.Certs.Certs}}
+    <tr><td>{{datetime .TestedAt}}</td><td>{{.Number}}<br><span class="hint">{{.RunID}}</span></td>
+      <td><span class="badge {{if eq .Result "ok"}}ok{{else}}sev-moyenne{{end}}">{{.ResultLabel}}</span></td>
+      <td><code>{{.Fingerprint}}</code></td><td>{{datetime .ImportedAt}}<br><span class="hint" title="{{.Digest}}">empreinte {{printf "%.12s" .Digest}}…</span></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Aucun certificat importé.{{if not $d.Certs.HasSigning}} Le poste n'a pas de clé de signature en service : lui remettre un paquet qui en porte une (<a href="#signature">clés de signature</a>).{{end}}</p>{{end}}
+  <p><a class="button ghost" href="/buckets/{{$d.Name}}/certificats/importer">Importer un certificat de PRA</a> <span class="hint">Alerte « trop ancien » quand le dernier test certifié a plus de {{$d.Certs.Status.StaleDays}} jours (fréquence du test du poste plus 7 jours, ou 90 jours sans test planifié).</span></p>
+</section>
+
 <section>
   <h2>Changements d'état</h2>
   {{if not $d.HC.Flips}}<p class="muted">Aucun changement d'état relevé.</p>{{end}}

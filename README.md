@@ -19,7 +19,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
 | EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) | **lots 1 et 2** (dernier test de restauration : lot 3 après EVO-22) |
-| EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ | **lot 2** (import et vérification des certificats : lot 3 ; PDF : lot 4) |
+| EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » | **lots 2 et 3** (PDF : lot 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
 
 Toute écriture chez Wasabi passe par un aperçu de ce qui sera écrit, la saisie du nom du
@@ -483,8 +483,9 @@ planifié, tous les combien, ce qu'il relit et par quel bilan : un check healthc
 création du paquet ; sans lui, le test ne fait qu'un signal sur le check de la sauvegarde, qui
 n'alerte pas s'il cesse. Un job chiffré n'est contrôlé qu'en structure (avertissement à
 l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. La console lit la
-fréquence de chaque poste (`poste.VerifyOf`) mais ne lit pas encore le résultat des tests
-(import des certificats de PRA, EVO-22 lot 3, et rapport mensuel, EVO-13 lot 3). Avec
+fréquence de chaque poste (`poste.VerifyOf`) et le résultat des tests par les certificats de PRA
+importés (voir [Certificats de PRA](#certificats-de-pra-evo-22)) ; le rapport mensuel les reprendra
+(EVO-13, lot 3). Avec
 `verify.certificate: true` (kura-agent 0.27, actif dans le modèle de départ), chaque test
 planifié réussi ou partiel produit un certificat de PRA signé par la clé du poste.
 
@@ -919,6 +920,36 @@ perdue, poste compromis ; remettre ensuite un paquet « clé de signature seule 
 poste signe de nouveau. Chaque génération, mise en service et révocation laisse une ligne
 d'audit avec l'empreinte, jamais la clé privée.
 
+**Importer un certificat** (lot 3). Onglet Historique du bucket › *Importer un certificat de
+PRA* : déposer le fichier `.kura-pra.json` du poste (`kura-agent certificate --last` donne son
+chemin) ou coller son contenu. La console vérifie, avec le code de kura-agent (`pkg/pra`) :
+
+- le format `kura-pra` et sa version ;
+- la signature, par une clé de signature **de ce poste**, jamais révoquée, et **en service à la
+  date du test** (entre sa mise en service et son remplacement) ;
+- le bucket et le nom du poste (casse ignorée) ; un bucket sans nom de poste dans la console
+  est refusé ;
+- que ce test (`run_id`) n'a pas déjà été importé pour ce poste ;
+- que la date du test n'est ni dans le futur (5 minutes d'avance tolérées pour l'horloge du
+  poste) ni vieille de plus de 90 jours.
+
+Un certificat refusé n'est pas gardé, et la page dit pourquoi. Accepté, un **aperçu** montre
+la date et le résultat du test, le RPO (dernière sauvegarde réussie avant le test, taux de
+réussite et plus long écart sur 30 jours) et le RTO (durée du test, volume relu, débit,
+restauration complète estimée) ; l'import se confirme en retapant le nom du bucket et laisse
+une ligne d'audit avec l'empreinte du certificat (SHA-256 des octets signés). La console garde
+le fichier tel quel (il ne contient aucun secret), pour le PDF du lot 4 et le rapport mensuel
+(EVO-13, lot 3). Rien n'est écrit chez Wasabi ni sur le poste.
+
+L'onglet Historique liste les certificats importés ; l'en-tête du bucket montre la date du
+dernier test certifié. La vue d'ensemble signale :
+
+- **certificat trop ancien** : le dernier test certifié a plus que la fréquence du test du poste
+  (`verify.every` de sa configuration) plus 7 jours, ou plus de 90 jours sans test planifié ;
+- **aucun certificat** : un poste qui a une clé de signature en service depuis plus que ce
+  seuil, sans certificat importé. Un poste sans clé de signature n'est pas signalé : il ne peut
+  pas en produire.
+
 ## Sécurité
 
 - **Écoute locale uniquement** (`127.0.0.1`) et contrôle de l'en-tête `Host` : une page
@@ -958,8 +989,8 @@ configuration.
 La base (`kura-ctl.db`, SQLite) ne contient aucun secret : codes clients et prix de vente,
 réglages relevés, historique d'usage, adresse de l'API healthchecks, `unique_key` et dernier
 état du check de chaque poste, en-tête et logo des rapports, empreintes des rapports
-produits, clés publiques de signature des certificats de PRA (jamais leur clé privée), journal
-d'audit.
+produits, clés publiques de signature des certificats de PRA (jamais leur clé privée),
+certificats de PRA importés (signés par le poste, sans secret), journal d'audit.
 
 ## Interface
 

@@ -1,0 +1,42 @@
+{{define "content"}}{{$d := .Data}}
+<p><a href="/buckets/{{$d.Bucket.Name}}#certificats">← {{$d.Bucket.Name}}</a></p>
+<h1>Importer un certificat de PRA <span class="muted">· {{$d.Bucket.Name}}{{with $d.Bucket.Poste}} · {{.}}{{end}}</span></h1>
+<p class="hint">Le poste écrit un certificat signé après chaque test de restauration réussi ou partiel (<code>kura-agent verify --certificate</code>, ou <code>verify.certificate: true</code>). Le relever sur le poste, puis le déposer ou le coller ici.</p>
+<ul class="notes">
+  <li>Windows (console d'administration) : <code>kura-agent certificate --last</code> donne son chemin, dans <code>C:\ProgramData\Kura\certificates</code>.</li>
+  <li>Ubuntu, Debian : <code>sudo kura-agent certificate --last</code>, dans <code>/var/lib/kura/certificates</code>.</li>
+  <li>La console vérifie le format, la signature par une clé de ce poste en service à la date du test et jamais révoquée, le bucket et le poste, que le test n'a pas déjà été importé, et que sa date n'est ni dans le futur ni vieille de plus de 90 jours. Un certificat refusé n'est pas gardé.</li>
+</ul>
+{{with $d.Err}}<p class="flash error">{{.}}</p>{{end}}
+{{if $d.Preview}}{{$c := $d.Sum}}
+<h2>Aperçu <span class="muted">· n° {{$c.Number}}</span></h2>
+<table class="kv">
+  <tr><th>Test</th><td>{{datetime $c.TestedAt}} → {{datetime $c.EndedAt}}{{if $c.Scheduled}} <span class="muted">· planifié</span>{{else}} <span class="muted">· lancé à la main</span>{{end}}</td></tr>
+  <tr><th>Résultat</th><td><span class="{{$c.ResultClass}}">{{$c.Result}}</span>{{with $c.Message}} <span class="hint">{{.}}</span>{{end}}</td></tr>
+  <tr><th>RPO</th><td>{{if $c.LastSuccess.IsZero}}<span class="muted">aucune sauvegarde réussie connue avant le test</span>{{else}}dernière sauvegarde réussie le {{datetime $c.LastSuccess}} <span class="muted">({{$c.LastSuccessAge}} avant le test)</span>{{end}}{{with $c.SuccessRate}}<br><span class="hint">{{.}} des sauvegardes prévues réussies sur 30 jours{{with $c.MaxGap}}, plus long écart {{.}}{{end}}</span>{{end}}</td></tr>
+  <tr><th>RTO</th><td>test en {{$c.Duration}} ({{$c.Files}} fichier(s), {{bytes $c.Bytes}} relus{{with $c.Throughput}}, {{.}}{{end}}){{with $c.EstimatedFull}}<br><span class="hint">restauration complète estimée à {{.}}</span>{{end}}</td></tr>
+  <tr><th>Signature</th><td>clé <code>{{$d.Key.Fingerprint}}</code> <span class="muted">· kura-agent {{$c.Agent}}</span></td></tr>
+  <tr><th>Empreinte</th><td><code>{{$d.Digest}}</code></td></tr>
+</table>
+{{with $c.Warnings}}<ul class="flash">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<section class="narrow">
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/certificats/importer" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="etape" value="confirmer">
+  <input type="hidden" name="seen" value="{{$d.Digest}}">
+  <textarea name="certificat" hidden>{{$d.Text}}</textarea>
+  <label>Pour importer ce certificat, retaper le nom du bucket
+    <input name="confirm" required autocomplete="off" spellcheck="false" placeholder="{{$d.Bucket.Name}}"></label>
+  <button>Importer le certificat</button>
+</form>
+<p class="hint">Rien n'est écrit chez Wasabi ni sur le poste ; l'import est noté dans le journal d'audit avec l'empreinte du certificat.</p>
+</section>
+{{end}}
+<h2>{{if $d.Preview}}Autre certificat{{else}}Certificat du poste{{end}}</h2>
+<form method="post" action="/buckets/{{$d.Bucket.Name}}/certificats/importer" enctype="multipart/form-data" hx-boost="false" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Fichier <code>.kura-pra.json</code><input type="file" name="fichier" accept=".json,application/json"></label>
+  <label>ou son contenu, collé<textarea name="certificat" class="yaml" spellcheck="false">{{if not $d.Preview}}{{$d.Text}}{{end}}</textarea></label>
+  <button>Vérifier</button>
+</form>
+{{end}}
