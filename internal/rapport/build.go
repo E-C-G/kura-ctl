@@ -8,8 +8,9 @@
 // contenu des buckets. Le document est un fiche.Doc : la page de la console, le PDF et
 // la commande kura-ctl report le rendent à l'identique.
 //
-// Lot 1 : ce que la console sait déjà. Les sauvegardes réussies (EVO-05) et le dernier
-// test de restauration (EVO-22) sont annoncés « non suivi par la console ».
+// Lot 1 : ce que la console sait déjà. Lot 2 : les sauvegardes réussies (EVO-05).
+// Lot 3 : le dernier test de restauration, d'après les certificats de PRA importés
+// (EVO-22). Un poste que la console ne suit pas est annoncé « non suivi par la console ».
 package rapport
 
 import (
@@ -22,7 +23,10 @@ import (
 	"time"
 	_ "time/tzdata" // fuseau de Paris même sans base des fuseaux (Windows)
 
+	"github.com/E-C-G/kura-agent/pkg/pra"
+	"github.com/E-C-G/kura-ctl/internal/certificat"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/poste"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
 )
@@ -117,6 +121,21 @@ type BucketReport struct {
 	Notes      store.PosteNotes
 	Keys       []store.AccessKey
 	Backups    *Backups // sauvegardes réussies (EVO-05) ; nil : poste non suivi
+	Restore    *Restore // tests de restauration certifiés (EVO-22) ; nil : poste non suivi
+}
+
+// Restore : tests de restauration du poste certifiés par les certificats de PRA
+// importés (EVO-22), vus à la fin du mois (ou à l'instant pour un mois en cours). Un
+// certificat signé par une clé révoquée n'a plus de valeur : il est écarté.
+type Restore struct {
+	Last      *store.Certificate // dernier test certifié avant la fin du mois ; nil : aucun
+	RTO       *pra.RTO           // mesures du dernier test (nil : certificat illisible)
+	InMonth   int                // tests certifiés pendant le mois
+	StaleDays int                // seuil « trop ancien » : fréquence du test + 7 jours, ou 90 jours
+	Stale     bool               // à la fin du mois, le dernier test est plus ancien que le seuil
+	NoCert    bool               // clé de signature en service depuis plus que le seuil, sans test certifié
+	KeySince  time.Time          // mise en service de la première clé de signature (zéro : aucune)
+	Revoked   int                // certificats écartés : signés par une clé révoquée
 }
 
 // Backups : sauvegardes réussies du poste dans le mois, d'après les relevés de l'état
@@ -280,6 +299,9 @@ func Build(ctx context.Context, st *store.Store, code string, m Month, now time.
 		if br.Backups, err = backups(ctx, st, b.Name, links[b.Name].UniqueKey != "", days, from, to); err != nil {
 			return r, err
 		}
+		if br.Restore, err = restore(ctx, st, b, m, now); err != nil {
+			return r, err
+		}
 		p := b.Poste
 		if p == "" {
 			p = b.Name
@@ -342,6 +364,77 @@ func backups(ctx context.Context, st *store.Store, bucket string, linked bool, d
 		}
 	}
 	return b, nil
+}
+
+// restore : tests de restauration certifiés d'un bucket, vus à la fin du mois m (ou à
+// now pour un mois en cours). nil : le poste n'a ni certificat ni clé de signature mise
+// en service, il ne peut pas en produire.
+func restore(ctx context.Context, st *store.Store, b store.Bucket, m Month, now time.Time) (*Restore, error) {
+	end := m.start().AddDate(0, 1, 0)
+	at := end
+	if now.Before(at) {
+		at = now
+	}
+	keys, err := st.SigningKeys(ctx, b.Name)
+	if err != nil {
+		return nil, err
+	}
+	certs, err := st.Certificates(ctx, b.Name) // le plus récent d'abord
+	if err != nil {
+		return nil, err
+	}
+	revoked := map[string]bool{}
+	r := &Restore{}
+	for _, k := range keys {
+		if k.Status == store.SigningRevoked {
+			revoked[k.Fingerprint] = true
+			continue
+		}
+		if k.Status == store.SigningPending || k.ActivatedAt.IsZero() || !k.ActivatedAt.Before(at) {
+			continue
+		}
+		if r.KeySince.IsZero() || k.ActivatedAt.Before(r.KeySince) {
+			r.KeySince = k.ActivatedAt
+		}
+	}
+	for i := range certs {
+		c := certs[i]
+		if !c.TestedAt.Before(at) {
+			continue
+		}
+		if revoked[c.Fingerprint] {
+			r.Revoked++
+			continue
+		}
+		if r.Last == nil {
+			r.Last = &c
+		}
+		if !c.TestedAt.Before(m.start()) {
+			r.InMonth++
+		}
+	}
+	if r.Last == nil && r.KeySince.IsZero() && r.Revoked == 0 {
+		return nil, nil
+	}
+	var every time.Duration
+	if pc, err := st.PosteConfig(ctx, b.Name); err == nil {
+		if plan, ok := poste.VerifyOf(pc.YAML, b.Platform); ok {
+			every = plan.Every
+		}
+	}
+	stale := certificat.StaleAfter(every)
+	r.StaleDays = int(stale.Hours() / 24)
+	if r.Last != nil {
+		r.Stale = at.Sub(r.Last.TestedAt) > stale
+		if full, err := st.Certificate(ctx, b.Name, r.Last.Digest); err == nil {
+			if _, p, err := pra.Parse(full.Signed); err == nil {
+				r.RTO = &p.RTO
+			}
+		}
+	} else if !r.KeySince.IsZero() {
+		r.NoCert = at.Sub(r.KeySince) > stale
+	}
+	return r, nil
 }
 
 // clientOf : client de chaque bucket connu, suivi ou retiré.
