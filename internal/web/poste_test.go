@@ -83,8 +83,8 @@ func TestPosteConfigPage(t *testing.T) {
 		t.Fatal("page du bucket : configuration du poste absente ou kit proposé sans configuration")
 	}
 	// Sans configuration, l'installation complète n'écrit rien : encadré neutre, pas d'encadré d'écriture.
-	if !strings.Contains(body, `class="notice">
-    <input type="hidden" name="csrf"`) {
+	// \s+ : les gabarits sont en CRLF sur une extraction Windows.
+	if !regexp.MustCompile(`class="notice">\s+<input type="hidden" name="csrf"`).MatchString(body) {
 		t.Error("installation complète sans configuration : encadré d'écriture affiché")
 	}
 	m := yamlRe.FindStringSubmatch(hn.do("GET", "/buckets/acme-srv01/poste", nil, nil).Body.String())
