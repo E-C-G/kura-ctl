@@ -300,6 +300,7 @@
   {{with $d.Certs.Error}}<p class="flash error">{{.}}</p>{{end}}
   {{with $d.Certs.Status.Message}}<p class="flash error">{{.}}.</p>{{end}}
   {{with $d.Certs.Status.Note}}<p class="notice">{{.}}.</p>{{end}}
+  {{with $d.Certs.Status.Ahead}}<p class="notice">{{.}}.</p>{{end}}
   {{if $d.Certs.Certs}}
   <table>
     <thead><tr><th>Test</th><th>N°</th><th>Résultat</th><th>Clé</th><th>Importé</th><th></th></tr></thead>

@@ -209,6 +209,9 @@ func Doc(in DocInputs) fiche.Doc {
 		if len(extra) > 0 {
 			detail += " ; " + strings.Join(extra, ", ")
 		}
+		if j.ContentUnchecked {
+			detail += " ; contenu d'aucun fichier contrôlé (structure ou taille seule)"
+		}
 		jobsRows = append(jobsRows, []string{j.ID, checkLabel(j.Result), detail})
 	}
 	s.table([]string{"Job", "Résultat", "Fichiers"}, jobsRows)

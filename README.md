@@ -9,7 +9,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | --- | --- | --- |
 | 1 « Observer » | usage, coûts, audit des réglages, journal ; aucune écriture chez Wasabi | **fait** |
 | 2 « Sécuriser l'existant » | clé `kura-ctl-admin`, stratégie de bucket, cycle de vie, rétention, clé de poste et paquet `.kura` | **fait** |
-| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.27), rotation guidée | **fait** |
+| 3 « Préparer les postes » | configuration du poste, paquet d'installation complète, kit zip (kura-agent, CLI AWS) pour Windows, Ubuntu 24.04 et Debian 12 (kura-agent 0.28), rotation guidée | **fait** |
 | 4 « Créer proprement » | bucket neuf depuis le modèle, avec Object Lock | **fait** |
 | 5 « Préparations » | archives, exports de bases et chiffrement (kura-agent 0.17) vérifiés selon le système du poste, commandes de création du rôle des bases, destinataires du chiffrement | **fait** |
 | 5 bis « Volumes Docker » | `docker_volume` (kura-agent 0.18) : postes Ubuntu seulement, coût du gel ou copie non figée signalés, volumes et rechargement sur la page du poste | **fait** |
@@ -17,7 +17,7 @@ puis corrige ces réglages, crée la clé limitée de chaque poste et prépare s
 | 6 bis « Bucket supprimé » | retrait du suivi d'un bucket supprimé chez Wasabi (absence vérifiée, clés du poste désactivées d'abord), historique conservé | **fait** |
 | EVO-07 « Fiche de restauration » | fiche par poste à imprimer (HTML, Markdown ; français ou anglais), procédures selon la configuration, consigne de garde des clés privées et fichiers témoins age, champs complémentaires du poste, ligne d'audit avec empreinte ; PDF par poste et recueil PDF par client, alerte « à réimprimer » et consigne « à remettre » | **fait** (lots 1 et 2) |
 | EVO-05 « État des postes » | dernière sauvegarde de chaque poste lue chez healthchecks avec une clé en lecture seule (clé en lecture et écriture refusée), lien poste–check automatique par le nom du bucket ou choisi sur la page du poste, relevé toutes les 10 minutes, colonne et compteur « en défaut » de la vue d'ensemble, section de la page du poste ; changements d'état gardés sans limite, jours avec une sauvegarde réussie (pour le rapport mensuel), bande des 90 jours, compteur par client | **fait** (lots 1 et 2) |
-| EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning` et `history_days` (0.24, 0.25) en exemple dans le modèle | **fait** (lot 4) |
+| EVO-04 « Test de restauration » | section `verify` de kura-agent 0.26 dans le modèle de départ et la page du poste (fréquence, échantillon, bilan dédié ou non), URL de ping du test en `credential:<nom>`, fréquence de chaque poste lisible par la console (`poste.VerifyOf`) ; rubriques `include_machine`, `disk_free_warning`, `history_days` (0.24, 0.25) et `allow_private` (0.28, bilan vers une adresse interne) en exemple dans le modèle | **fait** (lot 4) |
 | EVO-13 « Rapport mensuel par client » | PDF par client et par mois (version client ou interne, français ou anglais) : espace sauvegardé et courbe par bucket, activité, protection, dernière fiche remise, montant au prix de vente du client ; coût Wasabi, marge, clés et notes en version interne ; en-tête de l'entreprise avec logo ; zip du mois ; `kura-ctl report` ; sauvegardes réussies par poste (jours avec une réussite, dernière réussite, plus long trou) ; dernier test de restauration par poste d'après les certificats de PRA importés (date, résultat, numéro du certificat, durée, tests du mois, « trop ancien ») | **fait** (lots 1 à 3) |
 | EVO-22 « Certificat de PRA » | clé de signature Ed25519 de chaque poste tirée par la console et remise dans le paquet (installation complète, « clé seule » au choix, ou paquet « clé de signature seule »), clé publique seule gardée, remplacement au téléchargement du paquet, révocation ; `verify.certificate` dans le modèle de départ ; import des certificats (fichier déposé ou collé) vérifiés par la console (signature, clé en service, poste, test unique, date), aperçu et confirmation, historique du bucket, alertes « trop ancien » et « aucun certificat » ; PDF de chaque certificat (en-tête de l'entreprise, réglages du bucket, encadré « Vérification ») avec le certificat signé en pièce jointe | **fait** (lots 2 à 4) |
 | EVO-35 « Refonte graphique » | identité Kura (logotype, icône d'onglet, couleur pétrole), barre latérale et fil d'Ariane, pastilles d'état et notices communes, boutons qui distinguent lecture et écriture, thème sombre et courbes aux couleurs des variables CSS ; puis vue d'ensemble « cette nuit », page du bucket en onglets, encadrés d'écriture, PDF en couleur | **fait** (lots 1 à 4) |
@@ -483,7 +483,9 @@ planifié, tous les combien, ce qu'il relit et par quel bilan : un check healthc
 (`verify.report`, période réglée sur `every`) est conseillé, son URL de ping se saisit à la
 création du paquet ; sans lui, le test ne fait qu'un signal sur le check de la sauvegarde, qui
 n'alerte pas s'il cesse. Un job chiffré n'est contrôlé qu'en structure (avertissement à
-l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. La console lit la
+l'enregistrement) : ni le poste ni la console ne détiennent la clé privée. Avec
+`sample_files: 0`, un job de fichiers ne relit aucun fichier et son test finit partiel, jamais
+« réussi » (kura-agent 0.28) : avertissement à l'enregistrement. La console lit la
 fréquence de chaque poste (`poste.VerifyOf`) et le résultat des tests par les certificats de PRA
 importés (voir [Certificats de PRA](#certificats-de-pra-evo-22)) ; le rapport mensuel les reprend
 (EVO-13, lot 3). Avec
@@ -519,10 +521,13 @@ l'autre, une seule fois), préparé pour le système du poste au moment de la cr
 | tous | `LISEZMOI.txt` | contenu, sommes SHA-256, étapes sur le poste |
 
 **Version de kura-agent livrée.** La console vérifie les configurations avec le code d'une série
-de kura-agent (0.27, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
+de kura-agent (0.28, celle de son `go.mod`) : le kit livre la dernière version publiée de cette
 série, correctifs compris, jamais une série plus récente, qui pourrait refuser une configuration
 acceptée ici. Quand une série plus récente existe, le `LISEZMOI.txt` le signale : mettre à jour
-kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`.
+kura-ctl pour la livrer. Le poste passe ensuite aux versions suivantes par `self-update`. Un
+certificat de PRA produit par un poste ainsi passé à une série plus récente que la console est
+signalé (voir [Certificats de PRA](#certificats-de-pra-evo-22)) : la console en ignore les
+champs ajoutés depuis.
 
 Les composants sont gardés en cache dans `<données>/kit` ; la CLI AWS est retéléchargée au-delà
 de 30 jours. Si GitHub ou AWS est injoignable, le kit échoue sans consommer le paquet, qui
@@ -836,7 +841,8 @@ point à voir dans la synthèse.
 [Certificats de PRA](#certificats-de-pra-evo-22)) : pour chaque poste, le dernier test certifié
 avant la fin du mois (date, résultat réussi ou partiel, numéro du certificat, durée du test),
 le nombre de tests certifiés pendant le mois, et une ligne « durée mesurée sur un échantillon de
-X ; restauration complète estimée à Y au même débit (estimation) ». Points à voir dans la
+X ; restauration complète estimée à Y au même débit (estimation) », plus « contenu d'aucun
+fichier contrôlé pour <jobs> » quand le dernier test en porte la réserve. Points à voir dans la
 synthèse : dernier test partiel ; dernier test **trop ancien** à la fin du mois (plus que la
 fréquence du test du poste plus 7 jours, ou 90 jours sans test planifié, le seuil des alertes de
 la vue d'ensemble) ; **aucun test certifié** alors que le poste a une clé de signature en service
@@ -851,7 +857,8 @@ transmettre au client » en haut de chaque page) : la même chose, plus le coût
 client (avec sa part du minimum d'1 To quand le compte est sous ce seuil), la marge, le
 supprimé encore facturé, les clés des postes (identifiants tronqués, dernière utilisation
 connue, clés à révoquer), les notes de poste, l'empreinte du dernier certificat de PRA et les
-certificats écartés (clé révoquée). Sans prix de vente, elle signale « prix de
+certificats écartés (clé révoquée), et l'avertissement « console en retard sur l'agent » quand
+le dernier certificat vient d'une série de kura-agent plus récente que la console. Sans prix de vente, elle signale « prix de
 vente non réglé ».
 
 **Calculs.**
@@ -955,12 +962,16 @@ chemin) ou coller son contenu. La console vérifie, avec le code de kura-agent (
   l'ancien et le nouveau nom ; rien n'est écrit chez Wasabi), puis importer de nouveau ;
 - que ce test (`run_id`) n'a pas déjà été importé pour ce poste ;
 - que la date du test n'est ni dans le futur (5 minutes d'avance tolérées pour l'horloge du
-  poste) ni vieille de plus de 90 jours.
+  poste) ni vieille de plus de 90 jours ;
+- que le numéro ne contient que `[A-Za-z0-9._-]` et que le nom du poste n'a ni caractère de
+  contrôle ni séparateur de chemin (`pkg/pra` de kura-agent 0.28).
 
 Un certificat refusé n'est pas gardé, et la page dit pourquoi. Accepté, un **aperçu** montre
 la date et le résultat du test, le RPO (dernière sauvegarde réussie avant le test, taux de
 réussite et plus long écart sur 30 jours) et le RTO (durée du test, volume relu, débit,
-restauration complète estimée) ; l'import se confirme en retapant le nom du bucket et laisse
+restauration complète estimée), et les jobs « réussis » dont **aucun fichier n'a été contrôlé
+dans son contenu** (fichiers chiffrés vérifiés en structure seule, ou taille seule ;
+`content_unchecked`, kura-agent 0.28) ; l'import se confirme en retapant le nom du bucket et laisse
 une ligne d'audit avec l'empreinte du certificat (SHA-256 des octets signés). La console garde
 le fichier tel quel (il ne contient aucun secret), pour le PDF du lot 4 et le rapport mensuel
 (EVO-13, lot 3). Rien n'est écrit chez Wasabi ni sur le poste.
@@ -978,7 +989,15 @@ dernier test certifié. La vue d'ensemble signale :
   `internal/certificat`). Le dernier test retenu est le plus récent d'une clé valable ; s'il n'en
   reste aucun, alerte « certificats de PRA écartés : clé de signature révoquée le … ; aucun test
   valable depuis ». Un poste dont la seule clé est révoquée est signalé aussi. Dans la liste, la
-  ligne porte « clé révoquée » ; le certificat reste en base et téléchargeable (historique).
+  ligne porte « clé révoquée » ; le certificat reste en base et téléchargeable (historique) ;
+- **console en retard sur l'agent** (gravité « info ») : le dernier certificat du poste vient
+  d'un kura-agent d'une série plus récente que celle de la console (`AgentSeries`), arrivé là
+  par `self-update`. La console lit le certificat avec le code de sa série et en ignore les
+  champs ajoutés depuis : « certificat produit par kura-agent 0.29.0, console en série 0.28 :
+  des informations du certificat peuvent manquer ; mettre à jour kura-ctl », avec un lien vers
+  les versions de kura-ctl. Le même avertissement figure dans l'aperçu de l'import et sur la page
+  du bucket ; il ne bloque rien et n'apparaît ni dans le PDF du certificat ni dans la version
+  client du rapport mensuel.
 
 Le nom des fichiers téléchargés (PDF, certificat joint) ne garde que `[A-Za-z0-9._-]` du numéro.
 
@@ -990,7 +1009,7 @@ est produit à la demande (jamais gardé) et porte :
 - la mention « Ce certificat atteste qu'un test de restauration a été exécuté par l'agent Kura
   sur le poste X, avec la clé de ce poste. Il ne remplace pas un audit sur place. » ;
 - le résultat du test, le RPO, le RTO, le périmètre (jobs, exclusions), les contrôles des jobs
-  et des préparations, les versions des logiciels du poste ;
+  (dont « contenu d'aucun fichier contrôlé », kura-agent 0.28) et des préparations, les versions des logiciels du poste ;
 - les réglages du bucket au **dernier relevé** de la console, avec sa date (pas forcément celle
   du test) : versionnement, Object Lock, durée des anciennes versions, refus de suppression des
   versions, écarts au modèle ;

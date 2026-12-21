@@ -41,13 +41,18 @@ type certSummary struct {
 	Agent                       string
 	Warnings                    []string
 	Message                     string
+	Unchecked                   string // jobs « ok » sans fichier contrôlé dans son contenu, séparés par « , »
+	Ahead                       string // kura-agent plus récent que la série de la console
 }
 
 func summarize(p pra.Payload) certSummary {
 	s := certSummary{Number: p.Number, Result: certificat.ResultLabel(p.Result), ResultClass: "badge ok",
 		TestedAt: p.Test.StartedAt, EndedAt: p.Test.EndedAt, Scheduled: p.Test.Scheduled,
 		Duration: certificat.Duration(p.RTO.DurationS), Files: p.RTO.Files, Bytes: p.RTO.Bytes,
-		Agent: p.Versions.Agent, Warnings: p.Warnings, Message: p.Message}
+		Agent: p.Versions.Agent, Warnings: p.Warnings, Message: p.Message, Unchecked: strings.Join(certificat.UncheckedJobs(p), ", ")}
+	if certificat.AgentAhead(p.Versions.Agent) {
+		s.Ahead = certificat.AheadMessage(p.Versions.Agent)
+	}
 	if p.Result == pra.ResultPartial {
 		s.ResultClass = "badge sev-moyenne"
 	}
@@ -79,6 +84,9 @@ type certImport struct {
 	Digest  string
 	Key     store.SigningKey
 }
+
+// KuraCtlReleases : versions publiées de la console.
+const KuraCtlReleases = "https://github.com/E-C-G/kura-ctl/releases"
 
 const certFormMax = pra.MaxSize + 64<<10
 
@@ -207,6 +215,9 @@ type certStatus struct {
 	StaleDays int
 	Message   string // "" : rien à signaler
 	Note      string // information sans alerte (certificats plus récents écartés)
+	// Ahead : le dernier certificat vient d'un kura-agent d'une série plus récente que
+	// celle de la console (« mettre à jour kura-ctl ») ; "" : rien à signaler.
+	Ahead string
 }
 
 // certStatusOf : seuil = fréquence du test planifié du poste + 7 jours, ou 90 jours.
@@ -229,6 +240,11 @@ func (s *Server) certStatusOf(ctx context.Context, b store.Bucket, certs []store
 	last, skipped, revokedAt := certificat.LastValid(certs, revoked)
 	if last != nil {
 		st.Last, st.Has = *last, true
+		if full, err := s.Store.Certificate(ctx, b.Name, last.Digest); err == nil {
+			if agent := certificat.AgentOf(full.Signed); certificat.AgentAhead(agent) {
+				st.Ahead = certificat.AheadMessage(agent)
+			}
+		}
 		if now.Sub(last.TestedAt) > st.StaleFor {
 			st.Stale = true
 			st.Message = fmt.Sprintf("certificat de PRA trop ancien : dernier test certifié le %s (seuil %d jours)", dateFR(last.TestedAt), st.StaleDays)
@@ -309,9 +325,14 @@ func (s *Server) certAlerts(ctx context.Context, buckets []jobs.BucketSummary) [
 		if err != nil || (len(certs) == 0 && len(keys) == 0) {
 			continue
 		}
-		if st := s.certStatusOf(ctx, bs.Bucket, certs, keys); st.Message != "" {
+		st := s.certStatusOf(ctx, bs.Bucket, certs, keys)
+		if st.Message != "" {
 			out = append(out, jobs.Alert{Severity: wasabi.Medium, Bucket: bs.Name, Message: st.Message,
 				Link: "/buckets/" + bs.Name + "/certificats/importer", LinkText: "Importer un certificat"})
+		}
+		if st.Ahead != "" {
+			out = append(out, jobs.Alert{Severity: wasabi.Info, Bucket: bs.Name, Message: st.Ahead,
+				Link: KuraCtlReleases, LinkText: "versions de kura-ctl"})
 		}
 	}
 	return out

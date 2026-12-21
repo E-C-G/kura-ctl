@@ -12,13 +12,14 @@
 <h2>Aperçu <span class="muted">· n° {{$c.Number}}</span></h2>
 <table class="kv">
   <tr><th>Test</th><td>{{datetime $c.TestedAt}} → {{datetime $c.EndedAt}}{{if $c.Scheduled}} <span class="muted">· planifié</span>{{else}} <span class="muted">· lancé à la main</span>{{end}}</td></tr>
-  <tr><th>Résultat</th><td><span class="{{$c.ResultClass}}">{{$c.Result}}</span>{{with $c.Message}} <span class="hint">{{.}}</span>{{end}}</td></tr>
+  <tr><th>Résultat</th><td><span class="{{$c.ResultClass}}">{{$c.Result}}</span>{{with $c.Message}} <span class="hint">{{.}}</span>{{end}}{{with $c.Unchecked}}<br><span class="hint">contenu d'aucun fichier contrôlé (structure ou taille seule) : {{.}}</span>{{end}}</td></tr>
   <tr><th>RPO</th><td>{{if $c.LastSuccess.IsZero}}<span class="muted">aucune sauvegarde réussie connue avant le test</span>{{else}}dernière sauvegarde réussie le {{datetime $c.LastSuccess}} <span class="muted">({{$c.LastSuccessAge}} avant le test)</span>{{end}}{{with $c.SuccessRate}}<br><span class="hint">{{.}} des sauvegardes prévues réussies sur 30 jours{{with $c.MaxGap}}, plus long écart {{.}}{{end}}</span>{{end}}</td></tr>
   <tr><th>RTO</th><td>test en {{$c.Duration}} ({{$c.Files}} fichier(s), {{bytes $c.Bytes}} relus{{with $c.Throughput}}, {{.}}{{end}}){{with $c.EstimatedFull}}<br><span class="hint">restauration complète estimée à {{.}}</span>{{end}}</td></tr>
   <tr><th>Signature</th><td>clé <code>{{$d.Key.Fingerprint}}</code> <span class="muted">· kura-agent {{$c.Agent}}</span></td></tr>
   <tr><th>Empreinte</th><td><code>{{$d.Digest}}</code></td></tr>
 </table>
 {{with $c.Warnings}}<ul class="flash">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with $c.Ahead}}<p class="notice">{{.}}.</p>{{end}}
 <section class="narrow">
 <form method="post" action="/buckets/{{$d.Bucket.Name}}/certificats/importer" autocomplete="off">
   <input type="hidden" name="csrf" value="{{.CSRF}}">

@@ -25,7 +25,8 @@ func TestDoc(t *testing.T) {
 	p.RPO = pra.RPO{LastSuccess: &last, LastSuccessAgeS: 3 * 3600, SuccessRate: &rate, MaxGapS: &gap, Executed: 30, Succeeded: 29}
 	p.Scope = pra.Scope{Jobs: []pra.ScopeJob{{ID: "data", Name: "Données", Source: "D:/Donnees", Destination: "DATA"}},
 		Excluded: []pra.Excluded{{ID: "outlook", Reason: "job pas encore sauvegardé"}}}
-	p.Jobs = []pra.JobCheck{{ID: "data", Result: "ok", Sampled: 21, TotalFiles: 1200, ETagOK: 21, SourceOK: 20, SourceChanged: 1}}
+	p.Jobs = []pra.JobCheck{{ID: "data", Result: "ok", Sampled: 21, TotalFiles: 1200, ETagOK: 21, SourceOK: 20, SourceChanged: 1},
+		{ID: "chiffre", Result: "ok", Sampled: 5, TotalFiles: 40, ContentUnchecked: true}}
 	p.Prepares = []pra.PrepareCheck{{ID: "gestion", Type: "db_export", Engine: "postgres", Result: "ok", Check: "pg_restore_list", Files: 1}}
 	p.Versions.Tools = map[string]string{"pg_dump": "17.2"}
 	data := sign(t, p, priv)
@@ -46,7 +47,7 @@ func TestDoc(t *testing.T) {
 	for _, want := range []string{
 		Attestation("SRV01"), "Acme (acme)", "30 exécutées, 29 réussies", "97 %", "26 h 00 min", "Données (data)", "D:/Donnees", "outlook : job pas encore sauvegardé",
 		"1 modifié(s) depuis à la source", "pg_restore_list", "conformité, 30 jours", "supprimées après 90 jours", "refusée par la stratégie",
-		"pg_dump", key.Fingerprint, c.Digest, "signature valide", JSONName(rec), "kura-agent certificate --verify",
+		"pg_dump", key.Fingerprint, c.Digest, "contenu d'aucun fichier contrôlé (structure ou taille seule)", "signature valide", JSONName(rec), "kura-agent certificate --verify",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("%q absent :\n%s", want, md)

@@ -82,3 +82,23 @@ func TestVerifyOf(t *testing.T) {
 		t.Error("every au-delà de 90d accepté")
 	}
 }
+
+// verify.sample_files: 0 : les jobs de fichiers testés finissent partiels (kura-agent 0.28).
+func TestVerifyNoSampleWarning(t *testing.T) {
+	base := Template(bucket)
+	if c, err := Check(base, bucket); err != nil || len(verifyWarnings(c.Config)) != 0 {
+		t.Fatalf("modèle de départ : %v %v", err, c.Warnings)
+	}
+	zero := strings.Replace(base, "  sample_files: 20 ", "  sample_files: 0  ", 1)
+	c, err := Check(zero, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warned := false
+	for _, w := range c.Warnings {
+		warned = warned || strings.Contains(w, "verify.sample_files: 0") && strings.Contains(w, c.Config.Jobs[0].ID) && strings.Contains(w, "partiel")
+	}
+	if !warned {
+		t.Errorf("avertissement sample_files attendu : %v", c.Warnings)
+	}
+}

@@ -49,7 +49,7 @@ profile:
   endpoint: %[3]s
   region: %[4]s
   bucket: %[2]s
-  # aws_cli vide : CLI AWS cherchée dans le PATH, installée par kura-agent si absente
+  # aws_cli vide : CLI AWS officielle (Program Files\Amazon\AWSCLIV2), installée par kura-agent si absente ; jamais cherchée dans le PATH
 
 schedule:
   type: daily                    # daily | weekly | hourly
@@ -105,6 +105,7 @@ notify:
     type: healthchecks
     url: credential:hc-url       # URL de ping, saisie à la création du paquet
     # include_machine: false     # retire du bilan les rubriques machine et disks
+    # allow_private: true        # bilan vers une adresse interne (healthchecks auto-hébergé, kura-agent 0.28)
   # Avertissement dans le bilan quand un volume utilisé passe sous les deux seuils
   # (0 : seuil désactivé ; unités MB, GB, TB).
   # disk_free_warning:
@@ -208,6 +209,7 @@ notify:
     type: healthchecks
     url: credential:hc-url       # URL de ping, saisie à la création du paquet
     # include_machine: false     # retire du bilan les rubriques machine et disks
+    # allow_private: true        # bilan vers une adresse interne (healthchecks auto-hébergé, kura-agent 0.28)
   # Avertissement dans le bilan quand un volume utilisé passe sous les deux seuils
   # (0 : seuil désactivé ; unités MB, GB, TB).
   # disk_free_warning:
@@ -363,6 +365,7 @@ func CheckFor(text string, b store.Bucket, p store.Platform) (Checked, error) {
 	}
 	warnings := append(cfg.Warnings(), dockerWarnings(cfg)...)
 	warnings = append(warnings, lockedWarnings(cfg)...)
+	warnings = append(warnings, verifyWarnings(cfg)...)
 	c := Checked{Config: cfg, KeyName: keyName, Warnings: warnings, Roles: roleHelps(cfg),
 		Encryptions: encryptions(cfg), Dockers: dockers(cfg), Verify: verifyPlan(cfg)}
 	for _, ref := range cfg.CredentialRefs() {

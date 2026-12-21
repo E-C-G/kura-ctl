@@ -21,6 +21,7 @@ import (
 	"github.com/E-C-G/kura-agent/pkg/pra"
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/kit"
 	"github.com/E-C-G/kura-ctl/internal/poste"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
@@ -532,11 +533,14 @@ func signingKey(t *testing.T, st *store.Store, bucket string, at time.Time) (ed2
 }
 
 // certify : certificat signé d'un test du poste à la date at, gardé en base.
-func certify(t *testing.T, st *store.Store, bucket, host string, k ed25519.PrivateKey, at time.Time, result string) store.Certificate {
+func certify(t *testing.T, st *store.Store, bucket, host string, k ed25519.PrivateKey, at time.Time, result string, mods ...func(*pra.Payload)) store.Certificate {
 	t.Helper()
 	p := pra.Payload{Number: host + "-" + at.Format("20060102-1504"), IssuedAt: at.Add(10 * time.Minute), RunID: "verify-" + at.Format("2006-01-02_1504"),
 		Result: result, Host: host, Bucket: bucket, Test: pra.Test{StartedAt: at, EndedAt: at.Add(9 * time.Minute), Scheduled: true},
-		RTO: pra.RTO{DurationS: 545, Bytes: 2 * gb, EstimatedFullS: 7500}, Versions: pra.Versions{Agent: "0.27.0"}}
+		RTO: pra.RTO{DurationS: 545, Bytes: 2 * gb, EstimatedFullS: 7500}, Versions: pra.Versions{Agent: "0.28.0"}}
+	for _, m := range mods {
+		m(&p)
+	}
 	data, err := pra.Sign(p, k)
 	if err != nil {
 		t.Fatal(err)
@@ -650,5 +654,32 @@ func TestRestore(t *testing.T) {
 	}
 	if txt := docText(r.Doc(Internal, fiche.FR, Issue{})); !strings.Contains(txt, "1 certificat(s) écarté(s), signé(s) par une clé de signature révoquée") {
 		t.Fatal("certificat écarté non signalé en version interne")
+	}
+}
+
+// Réserve « contenu non contrôlé » (kura-agent 0.28) dans les deux versions ;
+// certificat d'un kura-agent plus récent que la console : signalé en version interne seule.
+func TestRestoreUncheckedAndNewerAgent(t *testing.T) {
+	st := fixture(t)
+	ctx := context.Background()
+	k, _ := signingKey(t, st, "acme-srv01", time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC))
+	certify(t, st, "acme-srv01", "SRV01", k, time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC), pra.ResultOK, func(p *pra.Payload) {
+		p.Versions.Agent = "99.0.0"
+		p.Jobs = []pra.JobCheck{{ID: "data", Result: pra.ResultOK}, {ID: "chiffre", Result: pra.ResultOK, ContentUnchecked: true}}
+	})
+	r, _ := Build(ctx, st, "acme", november, december)
+	if srv := r.Buckets[1].Restore; srv == nil || srv.Agent != "99.0.0" || len(srv.Unchecked) != 1 || srv.Unchecked[0] != "chiffre" {
+		t.Fatalf("%+v", srv)
+	}
+	for _, l := range []fiche.Lang{fiche.FR, fiche.EN} {
+		unchecked := pick(l, "srv01 : contenu d'aucun fichier contrôlé pour chiffre (structure ou taille seule)", "srv01 : no file checked in its content for chiffre (structure or size only)")
+		ahead := pick(l, "certificat produit par kura-agent 99.0.0, console en série "+kit.AgentSeries, "certificate produced by kura-agent 99.0.0, console on the "+kit.AgentSeries+" series")
+		client, internal := docText(r.Doc(ForClient, l, Issue{})), docText(r.Doc(Internal, l, Issue{}))
+		if !strings.Contains(client, unchecked) || !strings.Contains(internal, unchecked) {
+			t.Errorf("%s : réserve absente", l)
+		}
+		if strings.Contains(client, ahead) || !strings.Contains(internal, ahead) {
+			t.Errorf("%s : avertissement de version attendu en version interne seule", l)
+		}
 	}
 }
