@@ -1,14 +1,19 @@
 version: 2
 updates:
+  # Quotidien : une nouvelle release de kura-agent ouvre sa PR le lendemain au plus tard.
+  # Cette PR échoue exprès sur TestAgentSeriesMatchesGoMod quand la série change : c'est le
+  # point de départ de la montée (CLAUDE.md, « Lien avec kura-agent »).
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     commit-message:
       prefix: deps
     groups:
       aws:
         patterns: ["github.com/aws/*"]
+      kura-agent:
+        patterns: ["github.com/E-C-G/kura-agent"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

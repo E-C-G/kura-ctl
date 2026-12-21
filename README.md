@@ -1146,6 +1146,20 @@ node scripts/e2e-browser.js /tmp/kura-e2e
 Les binaires publiés sont compilés avec `CGO_ENABLED=0` pour Windows, macOS
 (arm64, amd64) et Linux.
 
+**Suivre kura-agent.** Chaque release de kura-agent est reprise dans la version suivante de
+kura-ctl (série livrée par le kit, formats lus par la console). Trois rappels, aucun blocage :
+
+- Dependabot vérifie les modules Go **chaque jour** ; la PR qui monte kura-agent d'une série
+  échoue exprès sur `TestAgentSeriesMatchesGoMod` et sert de point de départ ;
+- `TestAgentFormats` liste les champs de configuration, de paquet et de certificat ajoutés,
+  retirés ou changés par la nouvelle série, à reprendre dans la console ou à ignorer
+  (`internal/kit/testdata/agent-formats.txt`) ;
+- le workflow « Nouvelle version » affiche un avertissement quand une série de kura-agent plus
+  récente que celle de la console est publiée.
+
+La console elle-même signale un certificat produit par un kura-agent plus récent qu'elle (voir
+[Certificats de PRA](#certificats-de-pra-evo-22)).
+
 Arborescence :
 
 | Paquet | Rôle |

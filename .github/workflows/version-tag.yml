@@ -8,6 +8,7 @@ name: Nouvelle version
 #     pré-version facultatif (0.21.0, v0.21.0, 0.21.0-rc1) — le « v » est ajouté s'il manque ;
 #   - elle est strictement plus grande que la dernière étiquette ;
 #   - le lancement est fait sur main, et la CI du commit est verte (le job l'attend).
+# Avertissement, sans blocage : une série de kura-agent plus récente que AgentSeries est publiée.
 #
 # Une étiquette poussée avec le jeton du workflow ne déclenche aucun autre workflow : « Release »
 # est donc lancé ici avec workflow_dispatch. Ce workflow ne crée jamais la release lui-même.
@@ -88,6 +89,31 @@ jobs:
           }
           echo "Version $tag (dernière étiquette : ${derniere:-aucune})" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Série de kura-agent livrée
+        # Avertissement seul, jamais bloquant : la console livre et lit la série de son
+        # go.mod (AgentSeries) ; une série plus récente publiée veut dire qu'il faut monter
+        # kura-agent (voir CLAUDE.md, « Lien avec kura-agent »).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          serie=$(sed -n 's/^[[:space:]]*AgentSeries = "\([0-9]*\.[0-9]*\)".*/\1/p' internal/kit/kit.go)
+          derniere=$(gh api repos/E-C-G/kura-agent/releases/latest --jq .tag_name 2>/dev/null | sed 's/^v//')
+          if [ -z "$serie" ] || ! [[ "$derniere" =~ ^[0-9]+\.[0-9]+\. ]]; then
+            echo "::warning::série de kura-agent non vérifiée (AgentSeries « $serie », dernière release « $derniere »)"
+            echo "Série de kura-agent non vérifiée" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          IFS=. read -r a1 a2 _ <<<"$derniere"
+          IFS=. read -r s1 s2 <<<"$serie"
+          if (( a1 > s1 || (a1 == s1 && a2 > s2) )); then
+            msg="kura-agent $derniere est publiée, cette version de kura-ctl livre et lit la série $serie : monter kura-agent dans la prochaine version"
+            echo "::warning::$msg"
+            echo "⚠ $msg" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "kura-agent : série $serie livrée, dernière release $derniere" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: CI du commit
         env:
