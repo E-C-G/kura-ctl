@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/E-C-G/kura-agent/pkg/pra"
+	"github.com/E-C-G/kura-ctl/internal/certificat"
 	"github.com/E-C-G/kura-ctl/internal/fiche"
 	"github.com/E-C-G/kura-ctl/internal/jobs"
+	"github.com/E-C-G/kura-ctl/internal/kit"
 	"github.com/E-C-G/kura-ctl/internal/store"
 	"github.com/E-C-G/kura-ctl/internal/wasabi"
 )
@@ -254,6 +256,14 @@ func (r Report) restoreSection(d *fiche.Doc, v Variant, l fiche.Lang) {
 				}
 				notes = append(notes, posteName(b)+" : "+note)
 			}
+		}
+		if len(rs.Unchecked) > 0 {
+			notes = append(notes, posteName(b)+" : "+fmt.Sprintf(pick(l, "contenu d'aucun fichier contrôlé pour %s (structure ou taille seule)",
+				"no file checked in its content for %s (structure or size only)"), strings.Join(rs.Unchecked, ", ")))
+		}
+		if v == Internal && certificat.AgentAhead(rs.Agent) {
+			notes = append(notes, posteName(b)+" : "+pick(l, certificat.AheadMessage(rs.Agent),
+				fmt.Sprintf("certificate produced by kura-agent %s, console on the %s series: some certificate details may be missing; update kura-ctl", rs.Agent, kit.AgentSeries)))
 		}
 		ref := c.Number
 		if v == Internal {

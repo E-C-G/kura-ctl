@@ -20,7 +20,7 @@ func payload(at time.Time) pra.Payload {
 	return pra.Payload{Number: "srv01-20261220-1000", IssuedAt: at.Add(10 * time.Minute), RunID: "verify-" + at.Format("2006-01-02_1504"),
 		Result: pra.ResultOK, Host: "SRV01", Bucket: "acme-srv01",
 		Test: pra.Test{StartedAt: at, EndedAt: at.Add(9 * time.Minute), Scheduled: true},
-		RTO:  pra.RTO{DurationS: 540, EstimatedFullS: 7200}, Versions: pra.Versions{Agent: "0.27.0"}}
+		RTO:  pra.RTO{DurationS: 540, EstimatedFullS: 7200}, Versions: pra.Versions{Agent: "0.28.0"}}
 }
 
 func newKey(t *testing.T, status string, activated, replaced time.Time) (ed25519.PrivateKey, store.SigningKey) {

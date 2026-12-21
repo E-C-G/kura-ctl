@@ -136,6 +136,8 @@ type Restore struct {
 	NoCert    bool               // clé de signature en service depuis plus que le seuil, sans test certifié
 	KeySince  time.Time          // mise en service de la première clé de signature (zéro : aucune)
 	Revoked   int                // certificats écartés : signés par une clé révoquée
+	Agent     string             // kura-agent qui a produit le dernier certificat ("" : illisible)
+	Unchecked []string           // jobs « ok » du dernier test sans fichier contrôlé dans son contenu
 }
 
 // Backups : sauvegardes réussies du poste dans le mois, d'après les relevés de l'état
@@ -430,6 +432,7 @@ func restore(ctx context.Context, st *store.Store, b store.Bucket, m Month, now 
 		if full, err := st.Certificate(ctx, b.Name, r.Last.Digest); err == nil {
 			if _, p, err := pra.Parse(full.Signed); err == nil {
 				r.RTO = &p.RTO
+				r.Agent, r.Unchecked = p.Versions.Agent, certificat.UncheckedJobs(p)
 			}
 		}
 	} else if !r.KeySince.IsZero() {

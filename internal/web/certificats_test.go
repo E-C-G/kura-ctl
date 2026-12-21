@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/E-C-G/kura-agent/pkg/pra"
+	"github.com/E-C-G/kura-ctl/internal/kit"
 	"github.com/E-C-G/kura-ctl/internal/poste"
 	"github.com/E-C-G/kura-ctl/internal/store"
 )
@@ -53,7 +54,7 @@ func certFor(t *testing.T, key ed25519.PrivateKey, at time.Time, mod func(*pra.P
 		Test:     pra.Test{StartedAt: at, EndedAt: at.Add(7 * time.Minute), Scheduled: true},
 		RPO:      pra.RPO{LastSuccess: &last, LastSuccessAgeS: 5 * 3600, SuccessRate: &rate, Executed: 30, Succeeded: 30},
 		RTO:      pra.RTO{DurationS: 420, Bytes: 3 << 30, Files: 21, ThroughputBps: 8 << 20, EstimatedFullS: 4 * 3600},
-		Versions: pra.Versions{Agent: "0.27.0"}}
+		Versions: pra.Versions{Agent: "0.28.0"}}
 	if mod != nil {
 		mod(&p)
 	}
@@ -339,5 +340,40 @@ func TestPosteNameFixUnblocksCertificate(t *testing.T) {
 	}
 	if body := importBody(); !seenDigestRe.MatchString(body) {
 		t.Fatalf("aperçu attendu après correction du nom :\n%s", body)
+	}
+}
+
+// Certificat d'un kura-agent d'une série plus récente que la console (poste passé par
+// self-update) : signalé à l'aperçu, sur la page du bucket et dans « à traiter », sans
+// bloquer l'import. La réserve « contenu non contrôlé » (kura-agent 0.28) est montrée.
+func TestCertificateFromNewerAgent(t *testing.T) {
+	hn, tok := adminHarness(t, nil)
+	now := hn.now()
+	key := posteSigningKey(t, hn, now.Add(-30*24*time.Hour))
+	cert := certFor(t, key, now.Add(-24*time.Hour), func(p *pra.Payload) {
+		p.Versions.Agent = "99.1.0"
+		p.Jobs = []pra.JobCheck{{ID: "data", Result: pra.ResultOK}, {ID: "chiffre", Result: pra.ResultOK, ContentUnchecked: true}}
+	})
+	body := html.UnescapeString(hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}}, nil).Body.String())
+	m := seenDigestRe.FindStringSubmatch(body)
+	ahead := "certificat produit par kura-agent 99.1.0, console en série " + kit.AgentSeries
+	if m == nil || !strings.Contains(body, ahead) || !strings.Contains(body, "contenu d'aucun fichier contrôlé (structure ou taille seule) : chiffre") {
+		t.Fatalf("aperçu :\n%s", body)
+	}
+	hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(cert)}, "etape": {"confirmer"}, "seen": {m[1]}, "confirm": {"acme-srv01"}}, nil)
+	if cs, _ := hn.st.Certificates(context.Background(), "acme-srv01"); len(cs) != 1 {
+		t.Fatal("import bloqué par l'avertissement")
+	}
+	if page := html.UnescapeString(hn.do("GET", "/buckets/acme-srv01", nil, nil).Body.String()); !strings.Contains(page, ahead) {
+		t.Fatalf("page du bucket sans l'avertissement :\n%s", page)
+	}
+	o := html.UnescapeString(hn.do("GET", "/", nil, nil).Body.String())
+	if !strings.Contains(o, ahead) || !strings.Contains(o, `href="`+KuraCtlReleases+`"`) {
+		t.Fatalf("« à traiter » sans l'avertissement :\n%s", o)
+	}
+	// Certificat de la série de la console : rien à signaler.
+	same := certFor(t, key, now.Add(-2*time.Hour), func(p *pra.Payload) { p.Versions.Agent = kit.AgentSeries + ".0" })
+	if body := html.UnescapeString(hn.do("POST", "/buckets/acme-srv01/certificats/importer", url.Values{"csrf": {tok}, "certificat": {string(same)}}, nil).Body.String()); strings.Contains(body, "console en série") {
+		t.Fatalf("avertissement pour la série de la console :\n%s", body)
 	}
 }

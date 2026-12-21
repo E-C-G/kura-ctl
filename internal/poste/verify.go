@@ -85,3 +85,27 @@ func sizeLabel(n int64) string {
 	}
 	return fmt.Sprintf("%d octets", n)
 }
+
+// verifyWarnings : verify.sample_files: 0 avec des jobs de fichiers testés. Depuis
+// kura-agent 0.28, un tel job ne relit aucun fichier et finit partiel, jamais « ok ».
+func verifyWarnings(cfg *config.Config) []string {
+	s := cfg.VerifySettings()
+	if !s.Configured || s.SampleFiles != 0 {
+		return nil
+	}
+	tested := map[string]bool{}
+	for _, id := range s.Jobs {
+		tested[id] = true
+	}
+	var ids []string
+	for _, j := range cfg.Jobs {
+		if j.Prepare == "" && (len(s.Jobs) == 0 || tested[j.ID]) {
+			ids = append(ids, j.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("verify.sample_files: 0 : aucun fichier relu pour les jobs %s, dont chaque test "+
+		"finit partiel, jamais « ok » ; laisser 20 pour un test complet", strings.Join(ids, ", "))}
+}
