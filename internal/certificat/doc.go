@@ -146,7 +146,7 @@ func Doc(in DocInputs) fiche.Doc {
 	if p.RPO.Planned != nil {
 		rpo = append(rpo, []string{"Sauvegardes prévues", fmt.Sprint(*p.RPO.Planned)})
 	}
-	rpo = append(rpo, []string{"Sauvegardes exécutées, réussies", fmt.Sprintf("%d, %d", p.RPO.Executed, p.RPO.Succeeded)})
+	rpo = append(rpo, []string{"Sauvegardes", fmt.Sprintf("%d exécutées, %d réussies", p.RPO.Executed, p.RPO.Succeeded)})
 	if p.RPO.SuccessRate != nil {
 		rpo = append(rpo, []string{"Taux de réussite", fmt.Sprintf("%.0f %%", *p.RPO.SuccessRate*100)})
 	}

@@ -44,7 +44,7 @@ func TestDoc(t *testing.T) {
 	d := Doc(in)
 	md := strings.ReplaceAll(d.Markdown(), `\_`, "_")
 	for _, want := range []string{
-		Attestation("SRV01"), "Acme (acme)", "97 %", "26 h 00 min", "Données (data)", "D:/Donnees", "outlook : job pas encore sauvegardé",
+		Attestation("SRV01"), "Acme (acme)", "30 exécutées, 29 réussies", "97 %", "26 h 00 min", "Données (data)", "D:/Donnees", "outlook : job pas encore sauvegardé",
 		"1 modifié(s) depuis à la source", "pg_restore_list", "conformité, 30 jours", "supprimées après 90 jours", "refusée par la stratégie",
 		"pg_dump", key.Fingerprint, c.Digest, "signature valide", JSONName(rec), "kura-agent certificate --verify",
 	} {
