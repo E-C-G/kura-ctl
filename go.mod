@@ -8,7 +8,7 @@ toolchain go1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/E-C-G/kura-agent v0.28.0
+	github.com/E-C-G/kura-agent v0.29.0
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
