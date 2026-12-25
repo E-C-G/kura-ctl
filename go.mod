@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
-	github.com/aws/smithy-go v1.31.2
+	github.com/aws/smithy-go v1.32.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/term v0.49.0
